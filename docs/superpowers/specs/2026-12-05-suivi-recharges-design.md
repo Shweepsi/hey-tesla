@@ -1,0 +1,177 @@
+# Suivi des recharges de la Model 3 par lieu — Design
+
+Date : 2026-12-05 · Statut : brouillon, à valider
+
+## 1. Intention
+
+Quand je recharge ma Model 3 **chez quelqu'un d'autre** (famille, amis, hôtes), je veux
+savoir combien d'électricité j'ai pris et combien ça leur a coûté, pour une période donnée.
+Aujourd'hui je fais ça avec Tessie ; je ne veux plus payer cet abonnement.
+
+L'app remplace donc le suivi des recharges de Tessie, en version minimale, hébergée chez moi
+(Cloudflare) et sans abonnement tiers.
+
+## 2. Objectifs
+
+- Enregistrer automatiquement chaque recharge : lieu (GPS), début, fin, kWh ajoutés,
+  % batterie début/fin.
+- Regrouper les recharges par **lieu** nommé par moi (« Chez Paul »), avec un **prix du kWh
+  que je saisis** pour ce lieu.
+- Afficher, pour une **plage de dates** choisie, le total par lieu : nombre de recharges,
+  kWh, montant en €, et le détail des recharges.
+- Une app Android installable par **.apk**.
+
+## 3. Non-objectifs (v1)
+
+- Commander la voiture (clim, déverrouillage…).
+- Carte interactive, statistiques, graphiques.
+- Heures creuses / tarifs multiples par lieu, historique des changements de prix.
+- Import de l'historique Tessie (possible plus tard via `GET /{vin}/charges` de l'API Tessie).
+- Plusieurs voitures ou plusieurs utilisateurs.
+- Publication sur le Play Store.
+
+## 4. Anti-objectifs (échec même si « ça marche »)
+
+- **Aucune donnée inventée** : pas de coefficient de pertes, pas de tarif par défaut, pas
+  d'estimation présentée comme une mesure. Ce qui est affiché est soit mesuré par la voiture,
+  soit saisi par moi. Un lieu sans prix affiche les kWh sans montant.
+- Réveiller la voiture pour collecter des données (vide la batterie, coûte plus cher).
+- Dépasser le crédit gratuit mensuel de la Fleet API en usage normal.
+- Un serveur ou un abonnement à entretenir en dehors de Cloudflare.
+
+## 5. Contraintes
+
+- **Backend : Cloudflare uniquement** (Workers, Cron Triggers, D1, Access). Compte existant,
+  plan Free. Domaine : **`tesla.cancelotti.fr`** (zone `cancelotti.fr` déjà sur Cloudflare).
+- **Tesla Fleet API officielle**, région Europe (`fleet-api.prd.eu.vn.cloud.tesla.com`).
+  - Clé publique EC (prime256v1) servie à
+    `https://tesla.cancelotti.fr/.well-known/appspecific/com.tesla.3p.public-key.pem`,
+    accessible publiquement en permanence.
+  - Enregistrement partenaire (`POST /api/1/partner_accounts`) pour la région EU.
+  - OAuth authorization code ; scopes : `openid offline_access vehicle_device_data vehicle_location`.
+  - Refresh token **à usage unique**, valable 3 mois : chaque rafraîchissement remplace
+    l'ancien, à stocker immédiatement.
+  - Position : passer `location_data` dans la requête `vehicle_data` (firmware ≥ 2023.38).
+  - Clé virtuelle : à appairer via `https://tesla.com/_ak/tesla.cancelotti.fr` si la voiture
+    l'exige pour fournir ses données. Pas de commandes → **pas besoin du proxy
+    vehicle-command**.
+- **Étapes que seul le propriétaire peut faire** (compte Tesla) : créer l'app sur
+  developer.tesla.com (origine `https://tesla.cancelotti.fr`, redirect
+  `https://tesla.cancelotti.fr/auth/callback`), saisir `client_id`/`client_secret` en secrets
+  du Worker, se connecter une fois via OAuth, appairer la clé virtuelle.
+- Les **kWh affichés sont ceux ajoutés à la batterie** (`charge_energy_added`), mesurés par
+  la voiture. L'UI le dit explicitement ; le compteur de l'hôte en voit un peu plus (pertes).
+
+## 6. Approches envisagées
+
+**Collecte**
+1. **Polling depuis Cloudflare (retenu).** Un Cron Trigger interroge la liste des véhicules
+   (qui donne l'état sans réveiller) ; si la voiture est éveillée, il lit `charge_state` +
+   position et met à jour la session. Simple, 100 % Cloudflare. Limite : kWh côté batterie.
+2. Fleet Telemetry + petit serveur (Pi/VPS) : énergie côté prise, temps réel, mais un serveur
+   à entretenir hors Cloudflare. Écarté (pas « au plus simple »).
+3. Fleet Telemetry reçue par un Worker (mTLS via `request.cf.tlsClientAuth`) : non éprouvé,
+   le BYO CA est réservé à Enterprise. Écarté.
+
+**App**
+1. **Interface web servie par le Worker + APK Android minimal (WebView) (retenu).** L'APK est
+   construit par GitHub Actions ; modifier l'interface ne demande pas de réinstaller.
+2. App native Kotlin : plus de code, réinstallation à chaque changement, sans gain ici. Écarté.
+
+Choix faits par Claude (le propriétaire a demandé « au plus simple »), validés dans la
+conversation.
+
+## 7. Conception
+
+### 7.1 Composants
+
+```
+[Model 3] ⇄ Tesla Fleet API (EU)
+                 ▲
+                 │ cron + appels API
+        ┌────────┴─────────┐
+        │ Worker Cloudflare │── D1 (sessions, lieux, tokens)
+        │ tesla.cancelotti.fr
+        └────────┬─────────┘
+                 │ HTTPS (derrière Cloudflare Access)
+           [APK WebView] → UI web
+```
+
+Un seul Worker :
+- `GET /.well-known/appspecific/com.tesla.3p.public-key.pem` : clé publique (public).
+- `GET /auth/login`, `GET /auth/callback` : OAuth Tesla, stockage des tokens.
+- `scheduled()` : collecte.
+- `GET /` + petite API JSON (`/api/...`) : UI et données.
+
+**Protection** : Cloudflare Access (gratuit) sur tout `tesla.cancelotti.fr`, sauf
+`/.well-known/*` qui doit rester public pour Tesla. Connexion par code reçu par e-mail.
+
+### 7.2 Collecte (cron)
+
+À chaque tick :
+1. Rafraîchir le token si nécessaire (stocker le nouveau refresh token avant tout autre appel).
+2. `GET /api/1/vehicles` → état (`online` / `asleep` / `offline`). Si pas `online` : stop.
+   **Ne jamais appeler `wake_up`.**
+3. Si `online` : `GET /api/1/vehicles/{id}/vehicle_data?endpoints=charge_state;location_data`.
+4. Logique de session :
+   - `charging_state == "Charging"` et pas de session ouverte → ouvrir (début, lat/lon,
+     % batterie, type : AC / Supercharger / DC tiers via `fast_charger_present` /
+     `fast_charger_type`).
+   - Session ouverte et toujours en charge → mettre à jour kWh ajoutés, % batterie, dernière vue.
+   - Session ouverte et plus en charge → fermer avec les dernières valeurs **lues**
+     (`charge_energy_added` reste disponible après la fin de charge, jusqu'à la suivante).
+   - Si la voiture s'endort avant qu'on voie la fin, la session reste ouverte et est fermée
+     au prochain réveil avec la valeur lue alors. Si une nouvelle charge a commencé entre-temps,
+     fermer avec la dernière valeur connue et marquer la session « fin non observée ».
+
+### 7.3 Lieux
+
+- Un lieu = nom, lat, lon, rayon, prix €/kWh (optionnel).
+- Une session est rattachée au lieu le plus proche dans son rayon ; sinon elle apparaît en
+  « Lieu inconnu » avec un bouton « Nommer ce lieu » qui crée le lieu à sa position.
+- Le prix d'un lieu s'applique à toutes ses sessions (pas d'historique de prix en v1).
+
+### 7.4 Interface
+
+```
+Période : [01/11/2026] → [30/11/2026]
+
+Chez Paul        3 recharges    58,2 kWh    13,40 €   ›
+Chez Maman       1 recharge     22,0 kWh     prix ?   ›
+Lieu inconnu     1 recharge      9,4 kWh     [Nommer]
+Maison           8 recharges   140,1 kWh       —
+Superchargeurs   2 recharges    61,0 kWh       —
+
+kWh = énergie ajoutée à la batterie, mesurée par la voiture.
+```
+
+- Détail d'un lieu : liste des recharges (date, durée, kWh, % début → fin, montant), édition
+  du nom / rayon / prix.
+- Page « Connexion Tesla » : état du token, bouton pour se (re)connecter.
+
+### 7.5 Données (D1)
+
+- `tokens` : access token, refresh token, expiration.
+- `places` : id, name, lat, lon, radius_m, price_per_kwh (nullable).
+- `sessions` : id, vehicle_id, started_at, ended_at, last_seen_at, lat, lon,
+  battery_start, battery_end, energy_added_kwh, charger_type, end_observed (bool),
+  place_id (nullable, calculé).
+
+### 7.6 APK
+
+- Projet Android minimal : une activité WebView plein écran sur `https://tesla.cancelotti.fr`,
+  cookies persistants (pour Cloudflare Access), bouton retour = historique web.
+- Construit par un workflow GitHub Actions ; l'APK est publié en artefact / release GitHub.
+  Signature avec une clé stockée en secret du dépôt (même clé à chaque build pour pouvoir
+  mettre à jour sans désinstaller).
+
+## 8. Laissé au constructeur
+
+- Fréquence du cron (point de départ : toutes les 5 min) et ajustement selon le coût réel
+  de la Fleet API ; vérifier sur `Billing & Limits` que l'usage reste sous le crédit gratuit.
+- Rayon par défaut d'un lieu (point de départ : 150 m).
+- Framework de l'UI web (HTML + JS simple suffit), styles, structure du code du Worker.
+- Gestion des erreurs API (429, 401, voiture hors ligne), logs.
+- Nom de l'app et icône.
+- Vérifier sur la doc Tesla si la clé virtuelle est requise pour `vehicle_data` sur cette
+  voiture ; sinon sauter l'étape d'appairage.
