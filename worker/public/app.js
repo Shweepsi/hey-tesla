@@ -1,3 +1,5 @@
+import { icon } from "/icons.js";
+
 const app = document.getElementById("app");
 const nf1 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
@@ -14,6 +16,27 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(body.error || `Erreur ${r.status}`);
   return body;
 }
+
+// Barre du haut : retour sur les écrans empilés, réglages ailleurs.
+const backBtn = document.getElementById("back");
+const backSpacer = document.getElementById("back-spacer");
+const settingsBtn = document.getElementById("settings");
+backBtn.innerHTML = icon("Back", 24);
+settingsBtn.innerHTML = icon("Sliders", 24);
+function setBar({ back, settings }) {
+  backBtn.hidden = !back;
+  backSpacer.hidden = back;
+  settingsBtn.style.visibility = settings ? "visible" : "hidden";
+}
+
+// Erreur affichée sous le contenu (HeyStatusLine), à la place des alertes.
+function showError(msg) {
+  let el = document.getElementById("page-err");
+  if (!el) { el = document.createElement("p"); el.id = "page-err"; el.className = "status-line error"; el.setAttribute("role", "alert"); app.append(el); }
+  el.innerHTML = `${icon("Alert", 16)}<span>${esc(msg)}</span>`;
+}
+const errorLine = (msg) => `<p class="status-line error" role="alert">${icon("Alert", 16)}<span>${esc(msg)}</span></p>`;
+const PRICE_MISSING = `<span class="pill progress">prix ?</span>`;
 
 // Période : dates locales (inclusives) → [minuit local du début, minuit local du lendemain de la fin)
 const pad = (n) => String(n).padStart(2, "0");
@@ -36,9 +59,8 @@ const rangeQuery = () => { const r = rangeMs(); return `from=${r.from}&to=${r.to
 
 function rangeHtml() {
   return `<div class="range">
-    <input type="date" id="from" value="${range.from}" aria-label="Du">
-    <span>→</span>
-    <input type="date" id="to" value="${range.to}" aria-label="Au">
+    <label class="field"><span>Du</span><input type="date" id="from" value="${range.from}"></label>
+    <label class="field"><span>Au</span><input type="date" id="to" value="${range.to}"></label>
   </div>`;
 }
 function bindRange(rerender) {
@@ -55,32 +77,36 @@ function bindRange(rerender) {
 
 function amountHtml(g) {
   if (g.kind === "dc") return `<span class="dash">—</span>`;
-  if (g.kind === "unknown") return `<button class="small" data-name="${esc(g.key)}">Nommer</button>`;
-  if (g.amount === null) return `<span class="missing">prix ?</span>`;
+  if (g.kind === "unknown") return `<button class="btn primary compact" data-name="${esc(g.key)}">Nommer</button>`;
+  if (g.amount === null) return PRICE_MISSING;
   return eur.format(g.amount);
 }
 
+const TITLE_SUMMARY = `<h1 class="large-title">Recharges</h1>`;
+
 async function viewSummary() {
-  app.innerHTML = `${rangeHtml()}<p class="empty">Chargement…</p>`;
+  setBar({ back: false, settings: true });
+  app.innerHTML = `${TITLE_SUMMARY}${rangeHtml()}<p class="empty">Chargement…</p>`;
   bindRange(viewSummary);
   let groups;
   try {
     ({ groups } = await api(`/api/summary?${rangeQuery()}`));
   } catch (e) {
-    app.querySelector(".empty").outerHTML = `<p class="err">${esc(e.message)}</p>`;
+    app.querySelector(".empty").outerHTML = errorLine(e.message);
     return;
   }
   const rows = groups.map((g) => {
     const tag = g.kind === "place" ? "a" : "div";
-    const href = g.kind === "place" ? ` href="#lieu/${g.placeId}"` : g.kind === "unknown" ? "" : "";
-    return `<li><${tag} class="row"${href}>
+    const href = g.kind === "place" ? ` href="#lieu/${g.placeId}"` : "";
+    const chev = g.kind === "place" ? `<span class="chev">${icon("ChevronRight", 20)}</span>` : "";
+    return `<li><${tag} class="card row"${href}>
       <span class="name">${esc(g.name)}</span><span class="amount">${amountHtml(g)}</span>
-      <span class="meta">${g.count} recharge${g.count > 1 ? "s" : ""}</span><span class="kwh">${kwh(g.kwh)}</span>
+      <span class="meta">${g.count} recharge${g.count > 1 ? "s" : ""}</span><span class="kwh">${kwh(g.kwh)}</span>${chev}
     </${tag}></li>`;
   }).join("");
   const priced = groups.filter((g) => g.amount !== null);
   const total = priced.reduce((s, g) => s + g.amount, 0);
-  app.innerHTML = `${rangeHtml()}
+  app.innerHTML = `${TITLE_SUMMARY}${rangeHtml()}
     ${groups.length ? `<ul class="list">${rows}</ul>` : `<p class="empty">Aucune recharge sur cette période.</p>`}
     ${priced.length ? `<div class="total"><span>Total des lieux avec prix</span><span>${eur.format(total)}</span></div>` : ""}
     <p class="note">${KWH_NOTE}</p>`;
@@ -97,30 +123,46 @@ function parsePrice(raw) {
   return Number.isFinite(n) && n >= 0 ? n : NaN;
 }
 
-function askPlace(title, initial = {}) {
-  const dlg = document.getElementById("dlg");
-  const form = document.getElementById("dlg-form");
+// Feuille unique (HeySheet) : saisie d'un lieu ou confirmation.
+const dlg = document.getElementById("dlg");
+const dlgForm = document.getElementById("dlg-form");
+dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close("cancel"); }); // toucher le fond ferme
+
+function openSheet({ title, text = null, fields, okLabel, okClass }) {
   document.getElementById("dlg-title").textContent = title;
-  form.name.value = initial.name ?? "";
-  form.price.value = initial.price ?? "";
+  const t = document.getElementById("dlg-text");
+  t.hidden = !text;
+  t.textContent = text ?? "";
+  document.getElementById("dlg-fields").hidden = !fields;
+  dlgForm.name.required = fields;
+  const ok = document.getElementById("dlg-ok");
+  ok.textContent = okLabel;
+  ok.className = `btn ${okClass}`;
+  dlg.returnValue = "cancel";
   dlg.showModal();
-  return new Promise((resolve) => {
-    dlg.addEventListener("close", () => {
-      if (dlg.returnValue !== "ok") return resolve(null);
-      resolve({ name: form.name.value.trim(), price: parsePrice(form.price.value) });
-    }, { once: true });
-  });
+  return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true }));
+}
+
+async function askPlace(title, initial = {}) {
+  dlgForm.name.value = initial.name ?? "";
+  dlgForm.price.value = initial.price ?? "";
+  if (!(await openSheet({ title, fields: true, okLabel: "Enregistrer", okClass: "primary" }))) return null;
+  return { name: dlgForm.name.value.trim(), price: parsePrice(dlgForm.price.value) };
+}
+
+function askConfirm(title, text, okLabel) {
+  return openSheet({ title, text, fields: false, okLabel, okClass: "danger" });
 }
 
 async function nameUnknown(g) {
-  if (!g || g.lat == null || g.lon == null) { alert("Position inconnue pour cette recharge."); return; }
+  if (!g || g.lat == null || g.lon == null) { showError("Position inconnue pour cette recharge."); return; }
   const r = await askPlace("Nommer ce lieu");
   if (!r || !r.name) return;
-  if (Number.isNaN(r.price)) { alert("Prix invalide."); return; }
+  if (Number.isNaN(r.price)) { showError("Prix invalide."); return; }
   try {
     await api("/api/places", { method: "POST", body: JSON.stringify({ name: r.name, lat: g.lat, lon: g.lon, price_per_kwh: r.price }) });
     viewSummary();
-  } catch (e) { alert(e.message); }
+  } catch (e) { showError(e.message); }
 }
 
 function duration(a, b) {
@@ -130,86 +172,92 @@ function duration(a, b) {
 }
 
 async function viewPlace(id) {
-  app.innerHTML = `<a class="back" href="#">← Lieux</a>${rangeHtml()}<p class="empty">Chargement…</p>`;
+  setBar({ back: true, settings: false });
+  app.innerHTML = `${rangeHtml()}<p class="empty">Chargement…</p>`;
   bindRange(() => viewPlace(id));
   let data;
   try { data = await api(`/api/sessions?placeId=${id}&${rangeQuery()}`); }
-  catch (e) { app.querySelector(".empty").outerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  catch (e) { app.querySelector(".empty").outerHTML = errorLine(e.message); return; }
   const { place, sessions } = data;
   const totalKwh = sessions.reduce((s, x) => s + x.kwh, 0);
-  const rows = sessions.map((s) => `<li class="row">
+  const rows = sessions.map((s) => `<li class="card row">
       <span class="name">${esc(dt.format(s.startedAt))}</span>
-      <span class="amount">${s.amount === null ? `<span class="missing">prix ?</span>` : eur.format(s.amount)}</span>
+      <span class="amount">${s.amount === null ? PRICE_MISSING : eur.format(s.amount)}</span>
       <span class="meta">${duration(s.startedAt, s.endedAt)} · ${s.batteryStart ?? "?"} % → ${s.batteryEnd ?? "?"} %${s.endObserved ? "" : " · fin non observée"}</span>
       <span class="kwh">${kwh(s.kwh)}</span>
     </li>`).join("");
-  app.innerHTML = `<a class="back" href="#">← Lieux</a>
-    <h1>${esc(place.name)}</h1>
+  app.innerHTML = `<h1 class="large-title">${esc(place.name)}</h1>
     ${rangeHtml()}
     ${sessions.length ? `<ul class="list">${rows}</ul>` : `<p class="empty">Aucune recharge ici sur cette période.</p>`}
-    ${sessions.length ? `<div class="total"><span>${kwh(totalKwh)}</span><span>${place.price_per_kwh === null ? `<span class="missing">prix ?</span>` : eur.format(Math.round(totalKwh * place.price_per_kwh * 100) / 100)}</span></div>` : ""}
+    ${sessions.length ? `<div class="total"><span>${kwh(totalKwh)}</span><span>${place.price_per_kwh === null ? PRICE_MISSING : eur.format(Math.round(totalKwh * place.price_per_kwh * 100) / 100)}</span></div>` : ""}
     <p class="note">${KWH_NOTE} L'heure de début est celle de la première observation.</p>
-    <form class="card" id="edit">
-      <h2>Réglages du lieu</h2>
+    <form class="card" id="edit" style="margin-top:24px">
+      <h2 class="title">Réglages du lieu</h2>
       <label>Nom <input name="name" required maxlength="60" value="${esc(place.name)}"></label>
       <label>Prix du kWh (€) <input name="price" inputmode="decimal" value="${place.price_per_kwh === null ? "" : String(place.price_per_kwh).replace(".", ",")}" placeholder="vide = prix inconnu"></label>
       <label>Rayon (m) <input name="radius" type="number" min="20" max="5000" value="${place.radius_m}"></label>
-      <div class="actions"><button>Enregistrer</button><button type="button" class="danger" id="del">Supprimer le lieu</button></div>
-      <p class="err" id="edit-err"></p>
+      <div class="actions"><button class="btn primary">Enregistrer</button><button type="button" class="btn danger-link" id="del">Supprimer le lieu</button></div>
+      <p class="status-line error" id="edit-err" role="alert"></p>
     </form>`;
   bindRange(() => viewPlace(id));
   const form = document.getElementById("edit");
+  const editErr = (msg) => { document.getElementById("edit-err").innerHTML = `${icon("Alert", 16)}<span>${esc(msg)}</span>`; };
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const price = parsePrice(form.price.value);
-    if (Number.isNaN(price)) { document.getElementById("edit-err").textContent = "Prix invalide."; return; }
+    if (Number.isNaN(price)) { editErr("Prix invalide."); return; }
     try {
       await api(`/api/places/${id}`, { method: "PATCH", body: JSON.stringify({ name: form.name.value.trim(), price_per_kwh: price, radius_m: Number(form.radius.value) }) });
       viewPlace(id);
-    } catch (err) { document.getElementById("edit-err").textContent = err.message; }
+    } catch (err) { editErr(err.message); }
   });
   document.getElementById("del").addEventListener("click", async () => {
-    if (!confirm(`Supprimer « ${place.name} » ? Ses recharges redeviendront « Lieu inconnu ».`)) return;
-    await api(`/api/places/${id}`, { method: "DELETE" });
-    location.hash = "";
+    if (!(await askConfirm(`Supprimer « ${place.name} » ?`, "Ses recharges redeviendront « Lieu inconnu ».", "Supprimer"))) return;
+    try {
+      await api(`/api/places/${id}`, { method: "DELETE" });
+      location.hash = "";
+    } catch (err) { editErr(err.message); }
   });
 }
 
 const STATE_FR = { online: "éveillée", asleep: "endormie", offline: "hors ligne" };
 
 async function viewConnexion() {
-  app.innerHTML = `<p class="empty">Chargement…</p>`;
+  setBar({ back: true, settings: false });
+  const title = `<h1 class="large-title">Connexion Tesla</h1>`;
+  app.innerHTML = `${title}<p class="empty">Chargement…</p>`;
   let s;
-  try { s = await api("/api/status"); } catch (e) { app.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-  const label = { connected: ["Connecté", "status-ok"], reauth: ["Reconnexion nécessaire", "status-bad"], none: ["Non connecté", "status-bad"] }[s.tesla];
-  app.innerHTML = `<a class="back" href="#">← Lieux</a>
-    <h1>Connexion Tesla</h1>
+  try { s = await api("/api/status"); } catch (e) { app.innerHTML = title + errorLine(e.message); return; }
+  const label = { connected: ["Connecté", "success"], reauth: ["Reconnexion nécessaire", "progress"], none: ["Non connecté", "progress"] }[s.tesla];
+  app.innerHTML = `${title}
     <div class="card">
       <dl class="kv">
-        <dt>Compte Tesla</dt><dd class="${label[1]}">${label[0]}</dd>
+        <dt>Compte Tesla</dt><dd><span class="pill ${label[1]}">${label[0]}</span></dd>
         <dt>Appels API ce mois</dt><dd>${s.apiCalls} / 5000</dd>
         <dt>Voiture</dt><dd>${esc(STATE_FR[s.lastVehicleState] ?? s.lastVehicleState ?? "—")}</dd>
         <dt>Dernière lecture</dt><dd>${s.lastDataReadAt ? esc(dt.format(s.lastDataReadAt)) : "—"}</dd>
         <dt>Dernière erreur</dt><dd>${esc(s.lastError ?? "—")}</dd>
       </dl>
       <div class="actions">
-        <a class="btn" href="/auth/login">${s.tesla === "connected" ? "Se reconnecter" : "Se connecter à Tesla"}</a>
+        <a class="btn primary" href="/auth/login">${s.tesla === "connected" ? "Se reconnecter" : "Se connecter à Tesla"}</a>
       </div>
     </div>
-    <div class="card">
-      <h2>Mise en service</h2>
-      <p class="note" style="margin-top:0">À faire une fois, avant la première connexion : déclarer le domaine auprès de Tesla.</p>
-      <div class="actions"><button class="secondary" id="register">Enregistrer le domaine chez Tesla</button></div>
-      <p class="note" id="register-out"></p>
+    <div class="card" style="margin-top:12px">
+      <h2 class="title">Mise en service</h2>
+      <p class="caption" style="margin:0">À faire une fois, avant la première connexion : déclarer le domaine auprès de Tesla.</p>
+      <div class="actions"><button class="btn secondary" id="register">Enregistrer le domaine chez Tesla</button></div>
+      <p class="status-line" id="register-out" role="status"></p>
     </div>`;
   document.getElementById("register").addEventListener("click", async (e) => {
     e.target.disabled = true;
     const out = document.getElementById("register-out");
+    const show = (ok, msg) => { out.className = `status-line ${ok ? "success" : "error"}`; out.innerHTML = `${icon(ok ? "Check" : "Alert", 16)}<span>${esc(msg)}</span>`; };
+    out.className = "status-line";
     out.textContent = "Enregistrement…";
     try {
       const r = await api("/admin/register-partner", { method: "POST" });
-      out.textContent = r.ok ? "Domaine enregistré chez Tesla." : `Échec (HTTP ${r.status}) : ${JSON.stringify(r.body)}`;
-    } catch (err) { out.textContent = err.message; }
+      show(r.ok, r.ok ? "Domaine enregistré chez Tesla." : `Échec (HTTP ${r.status}) : ${JSON.stringify(r.body)}`);
+    } catch (err) { show(false, err.message); }
     e.target.disabled = false;
   });
 }

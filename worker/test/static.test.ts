@@ -29,3 +29,25 @@ describe("interface : design system HeyWatchlist", () => {
     for (const c of ["#111418", "#1b2027", "#3e8bff"]) expect(css).not.toContain(c);
   });
 });
+
+describe("interface : icônes et écrans", () => {
+  it("sert les icônes HeyWatchlist", async () => {
+    const r = await get("/icons.js");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Content-Type")).toContain("text/javascript");
+    const js = await r.text();
+    expect(js).toContain("export function icon");
+    expect(js).toContain('stroke-width="1.75"');
+  });
+
+  it("l'app utilise les icônes, sans alert ni confirm", async () => {
+    const js = await (await get("/app.js")).text();
+    expect(js).toContain('import { icon } from "/icons.js"');
+    expect(js).not.toContain("alert(");
+    expect(js).not.toContain("confirm(");
+  });
+
+  it("la page n'a plus le symbole ⚙︎", async () => {
+    expect(await (await get("/")).text()).not.toContain("⚙︎");
+  });
+});
