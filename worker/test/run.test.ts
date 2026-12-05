@@ -1,0 +1,118 @@
+import { env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runCollector } from "../src/collector/run";
+import { insertToken, json, mockFetch, resetDb } from "./helpers";
+
+const FLEET = "https://fleet-api.prd.eu.vn.cloud.tesla.com";
+const t0 = Date.UTC(2026, 11, 5, 20, 0);
+const TICK = 15 * 60_000;
+
+type Car = { state: string; data?: { status?: number; charging_state?: string; kwh?: number; battery?: number } };
+
+function car(c: Car) {
+  return mockFetch((url) => {
+    if (url === `${FLEET}/api/1/vehicles`) return json({ response: [{ id: 1, id_s: "111", state: c.state }] });
+    if (url.startsWith(`${FLEET}/api/1/vehicles/111/vehicle_data`)) {
+      const d = c.data ?? {};
+      if (d.status && d.status !== 200) return json({ error: "vehicle unavailable" }, d.status);
+      return json({
+        response: {
+          charge_state: {
+            charging_state: d.charging_state ?? "Disconnected",
+            charge_energy_added: d.kwh ?? 0,
+            battery_level: d.battery ?? 50,
+            fast_charger_present: false,
+          },
+          drive_state: { latitude: 48.85, longitude: 2.35 },
+        },
+      });
+    }
+    return undefined;
+  });
+}
+
+const sessions = async () => (await env.DB.prepare("SELECT * FROM sessions ORDER BY id").all<any>()).results;
+const poller = () => env.DB.prepare("SELECT * FROM poller_state WHERE id = 1").first<any>();
+
+beforeEach(async () => {
+  await resetDb();
+  await insertToken("tok", "ref", t0 + 8 * 3600_000);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("runCollector", () => {
+  it("voiture endormie : un seul appel, aucune lecture", async () => {
+    const { calls } = car({ state: "asleep" });
+    await runCollector(env, t0);
+    expect(calls.map((c) => c.url)).toEqual([`${FLEET}/api/1/vehicles`]);
+    expect(await sessions()).toHaveLength(0);
+    expect((await poller()).api_calls).toBe(1);
+  });
+
+  it("ne réveille jamais la voiture", async () => {
+    const { calls } = car({ state: "asleep" });
+    await runCollector(env, t0);
+    expect(calls.some((c) => c.url.includes("wake_up"))).toBe(false);
+  });
+
+  it("suit une session de bout en bout", async () => {
+    car({ state: "online", data: { charging_state: "Charging", kwh: 3.2, battery: 40 } });
+    await runCollector(env, t0);
+    let s = await sessions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ charger_type: "ac", energy_added_kwh: 3.2, battery_start: 40, started_at: t0, lat: 48.85, lon: 2.35, ended_at: null });
+    expect((await poller()).api_calls).toBe(2);
+    expect(calls0Auth()).toBe(true);
+
+    vi.restoreAllMocks();
+    car({ state: "online", data: { charging_state: "Charging", kwh: 7.9, battery: 48 } });
+    await runCollector(env, t0 + TICK);
+    s = await sessions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ energy_added_kwh: 7.9, battery_end: 48, last_seen_at: t0 + TICK });
+
+    vi.restoreAllMocks();
+    car({ state: "online", data: { charging_state: "Complete", kwh: 9.4, battery: 52 } });
+    await runCollector(env, t0 + 2 * TICK);
+    s = await sessions();
+    expect(s[0]).toMatchObject({ energy_added_kwh: 9.4, battery_end: 52, ended_at: t0 + 2 * TICK, end_observed: 1 });
+  });
+
+  it("erreur 408 sur vehicle_data : session inchangée, erreur notée, appel compté", async () => {
+    await env.DB.prepare(
+      "INSERT INTO sessions (id, vehicle_id, started_at, last_seen_at, energy_added_kwh, charger_type) VALUES (5, '111', ?, ?, 4.0, 'ac')",
+    ).bind(t0 - TICK, t0 - TICK).run();
+    car({ state: "online", data: { status: 408 } });
+    await runCollector(env, t0);
+    const s = await sessions();
+    expect(s[0]).toMatchObject({ energy_added_kwh: 4.0, ended_at: null, last_seen_at: t0 - TICK });
+    const p = await poller();
+    expect(p.last_error).toBe("HTTP 408");
+    expect(p.api_calls).toBe(2);
+  });
+
+  it("erreur 429 sur la liste : pas d'exception, erreur notée", async () => {
+    mockFetch((url) => (url === `${FLEET}/api/1/vehicles` ? json({}, 429) : undefined));
+    await expect(runCollector(env, t0)).resolves.toBeUndefined();
+    expect((await poller()).last_error).toBe("HTTP 429");
+  });
+
+  it("budget épuisé : aucune requête", async () => {
+    await env.DB.prepare("INSERT INTO poller_state (id, month, api_calls) VALUES (1, '2026-12', 4750)").run();
+    const { calls } = car({ state: "online" });
+    await runCollector(env, t0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reconnexion nécessaire : aucune requête", async () => {
+    await insertToken("tok", "ref", t0 + 3600_000, 1);
+    const { calls } = car({ state: "online" });
+    await runCollector(env, t0);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+function calls0Auth(): boolean {
+  const f = (globalThis.fetch as any).mock.calls[0];
+  return new Headers(f[1]?.headers).get("Authorization") === "Bearer tok";
+}

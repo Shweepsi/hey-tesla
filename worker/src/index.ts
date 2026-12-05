@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { checkAccess, readCookie } from "./auth";
 import { handleAuth } from "./routes-auth";
+import { runCollector } from "./collector/run";
 
 export const notFound = () => new Response("Not found", { status: 404 });
 
@@ -24,5 +25,7 @@ export default {
     return env.ASSETS.fetch(req);
   },
 
-  async scheduled(_c: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {},
+  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runCollector(env, Date.now()).catch((e) => console.error("collecte", e)));
+  },
 } satisfies ExportedHandler<Env>;
