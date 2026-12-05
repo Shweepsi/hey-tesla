@@ -8,12 +8,13 @@ body {
   background: var(--background);
   -webkit-tap-highlight-color: transparent;
 }
-/* Décor à deux halos, fixe : le verre ne vaut que par ce qu'il y a derrière. */
+/* Décor à deux halos, fixe : le verre ne vaut que par ce qu'il y a derrière.
+   Mêmes mesures que AuroraBackground.kt : cercles de 0,6 et 0,7 fois le plus grand côté. */
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
-    radial-gradient(60% 50% at 15% 10%, color-mix(in srgb, var(--primary) 45%, transparent), transparent),
-    radial-gradient(70% 55% at 90% 92%, color-mix(in srgb, var(--accent) 35%, transparent), transparent),
+    radial-gradient(circle 60vmax at 15% 18%, color-mix(in srgb, var(--primary) 45%, transparent), transparent),
+    radial-gradient(circle 70vmax at 90% 85%, color-mix(in srgb, var(--accent) 35%, transparent), transparent),
     var(--background);
 }
 
@@ -23,9 +24,8 @@ body::before {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-8);
   padding: calc(max(env(safe-area-inset-top), var(--inset-top, 0px)) + var(--space-4)) var(--space-16) var(--space-4);
   min-height: var(--bar-height);
-  background: var(--chromeFill);
-  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
-  -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent);
+  /* Fondu sous la barre d'état, comme HeyWatchlist : pas de bandeau, les boutons restent nets. */
+  background: linear-gradient(var(--chromeFill), color-mix(in srgb, var(--chromeFill) 40%, transparent) 60%, transparent);
 }
 .bar .spacer { width: var(--touch-android); }
 
@@ -151,9 +151,6 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.45); }
 .sheet menu { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); padding: 0; margin: var(--space-16) 0 0; }
 
 /* Sans flou possible : surfaces opaques et lisibles */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .bar { background: var(--glassFillFallback); }
-}
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition: none !important; animation: none !important; }
 }
