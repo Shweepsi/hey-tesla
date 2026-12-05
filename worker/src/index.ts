@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import { checkAccess, readCookie } from "./auth";
 import { handleAuth } from "./routes-auth";
 import { runCollector } from "./collector/run";
+import { handleApi } from "./api";
 
 export const notFound = () => new Response("Not found", { status: 404 });
 
@@ -21,6 +22,7 @@ export default {
     if (access.setCookieAndRedirect) return access.setCookieAndRedirect;
 
     if (url.pathname.startsWith("/auth/")) return (await handleAuth(req, env, url)) ?? notFound();
+    if (url.pathname.startsWith("/api/")) return (await handleApi(req, env, url)) ?? notFound();
 
     return env.ASSETS.fetch(req);
   },
