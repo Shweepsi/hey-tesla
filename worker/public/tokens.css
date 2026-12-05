@@ -1,0 +1,74 @@
+/* Jetons du design system HeyWatchlist (tokens.css), thème qui suit le téléphone. */
+:root {
+  --background: #0c0c0f;
+  --onBackground: #f5f5f8;
+  --onBackgroundMuted: rgba(245,245,248,0.72);
+  --primary: #4f9cf7;
+  --primaryFill: #2e74db;
+  --primaryFillEnd: #2462c8;
+  --onPrimary: #ffffff;
+  --glassFill: rgba(255,255,255,0.09);
+  --glassFillFallback: rgba(27,27,34,0.88);
+  --glassBorder: rgba(255,255,255,0.2);
+  --glassHighlight: rgba(255,255,255,0.42);
+  --chromeFill: rgba(16,16,21,0.68);
+  --pressVeil: rgba(245,245,248,0.08);
+  --accent: #7c5cff;
+  --success: #5fd49a;
+  --warning: #f2b65a;
+  --error: #ff8a80;
+  --scrim: #0c0c0f;
+  --onScrim: #f5f5f8;
+  --shadow-primary-glow: 0 6px 14px rgba(46,116,219,0.45);
+  --shadow-poster: 0 4px 8px rgba(0,0,0,0.25);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+  --background: #f3f5fa;
+  --onBackground: #121317;
+  --onBackgroundMuted: rgba(18,19,23,0.68);
+  --primary: #1a66cc;
+  --primaryFill: #1a66cc;
+  --primaryFillEnd: #1757b0;
+  --onPrimary: #ffffff;
+  --glassFill: rgba(255,255,255,0.55);
+  --glassFillFallback: rgba(255,255,255,0.92);
+  --glassBorder: rgba(18,19,23,0.12);
+  --glassHighlight: rgba(255,255,255,0.95);
+  --chromeFill: rgba(247,248,252,0.76);
+  --pressVeil: rgba(18,19,23,0.08);
+  --accent: #b9a8ff;
+  --success: #12703f;
+  --warning: #8a5300;
+  --error: #b3261e;
+  --scrim: #0c0c0f;
+  --onScrim: #f5f5f8;
+  --shadow-primary-glow: 0 6px 14px rgba(26,102,204,0.45);
+  --shadow-poster: 0 4px 8px rgba(0,0,0,0.25);
+    color-scheme: light;
+  }
+}
+:root {
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --radius-card: 28px;
+  --radius-filled-card: 20px;
+  --radius-pill: 999px;
+  --touch-android: 48px;
+  --button-height: 52px;
+  --bar-height: 56px;
+  --icon-stroke: 1.75px;
+  --icon-12: 12px;
+  --icon-16: 16px;
+  --icon-20: 20px;
+  --icon-24: 24px;
+  --icon-32: 32px;
+  --font-system: system-ui, -apple-system, "SF Pro Text", Roboto, "Segoe UI", sans-serif;
+}

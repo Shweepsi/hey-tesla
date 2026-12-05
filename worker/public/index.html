@@ -3,25 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111418">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0c0f">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5fa">
   <title>Hey Tesla — Recharges</title>
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <a href="#" class="brand">Recharges</a>
-    <a href="#connexion" class="icon" aria-label="Connexion Tesla">⚙︎</a>
+  <header class="bar">
+    <a href="#" class="round" id="back" aria-label="Retour" hidden></a>
+    <span class="spacer" id="back-spacer"></span>
+    <a href="#connexion" class="round" id="settings" aria-label="Connexion Tesla"></a>
   </header>
   <main id="app" aria-live="polite"></main>
-  <dialog id="dlg">
+  <dialog id="dlg" class="sheet">
     <form method="dialog" id="dlg-form">
-      <h2 id="dlg-title">Nommer ce lieu</h2>
-      <label>Nom <input name="name" required maxlength="60" autocomplete="off"></label>
-      <label>Prix du kWh (€) <input name="price" inputmode="decimal" placeholder="ex. 0,2516"></label>
-      <p class="hint">Laisser vide si tu ne connais pas encore le prix.</p>
+      <div class="grab"></div>
+      <h2 class="title" id="dlg-title">Nommer ce lieu</h2>
+      <p class="text" id="dlg-text" hidden></p>
+      <div id="dlg-fields">
+        <label>Nom <input name="name" required maxlength="60" autocomplete="off"></label>
+        <label>Prix du kWh (€) <input name="price" inputmode="decimal" placeholder="ex. 0,2516"></label>
+        <p class="hint">Laisser vide si tu ne connais pas encore le prix.</p>
+      </div>
+      <p class="status-line error" id="dlg-err" role="alert"></p>
       <menu>
-        <button value="cancel" formnovalidate class="secondary">Annuler</button>
-        <button value="ok">Enregistrer</button>
+        <!-- Enregistrer d'abord : bouton par défaut de la touche Entrée ; Annuler affiché à gauche. -->
+        <button value="ok" class="btn primary" id="dlg-ok">Enregistrer</button>
+        <button value="cancel" formnovalidate class="btn secondary">Annuler</button>
       </menu>
     </form>
   </dialog>
