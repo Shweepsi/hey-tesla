@@ -53,7 +53,7 @@ class MainActivity : Activity() {
             web.restoreState(savedInstanceState)
         } else {
             val hasCookie = CookieManager.getInstance().getCookie(BuildConfig.BASE_URL)?.contains("ht=") == true
-            web.loadUrl(if (hasCookie) BuildConfig.BASE_URL else "${BuildConfig.BASE_URL}/?key=${BuildConfig.APP_KEY}")
+            web.loadUrl(if (hasCookie) BuildConfig.BASE_URL else "${BuildConfig.BASE_URL}/?key=${Uri.encode(BuildConfig.APP_KEY)}")
         }
     }
 
