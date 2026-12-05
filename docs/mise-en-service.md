@@ -35,7 +35,7 @@ source si Android le demande). L'app ouvre directement l'interface, la clé d'ac
 
 ## 4. Brancher la voiture
 
-Dans l'app, ouvre ⚙︎ (Connexion Tesla) :
+Dans l'app, touche le bouton rond des réglages en haut à droite (Connexion Tesla) :
 
 1. **Enregistrer le domaine chez Tesla** : à faire une seule fois. Le message doit indiquer
    « Domaine enregistré chez Tesla ».

@@ -7,12 +7,13 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # SDK Android déjà présent dans l'image (ANDROID_HOME) ; android-actions/setup-android
+    # échoue sur les images récentes (sdkmanager « tools » introuvable).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
       - name: Keystore
