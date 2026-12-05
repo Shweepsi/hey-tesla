@@ -108,18 +108,38 @@ Un seul Worker :
 
 ### 7.2 Collecte (cron)
 
-À chaque tick :
+**Budget (décision de Claude, à confirmer par le propriétaire)** : rester **sous le crédit
+gratuit mensuel** (~10 $/compte) est une limite dure ; la complétude passe après.
+Tarifs relevés par des sources tierces (à revérifier sur `Billing & Limits`) : requête de
+données 0,002 $, réveil 0,02 $, commande 0,001 $. Un tick toutes les 5 min ≈ 8 640 appels/mois
+≈ 17 $ si la liste des véhicules est facturée : trop cher. Le constructeur doit aussi
+**définir une limite de dépense** dans le compte développeur Tesla (le crédit ne plafonne pas
+la facture).
+
+Pourquoi c'est acceptable : `charge_energy_added` est **cumulatif** pendant une session et
+reste lisible après la fin. Observer moins souvent ne fausse pas les kWh ; on perd seulement la
+précision de l'heure et du % batterie de début (affichés comme « première observation »).
+
+Ordonnanceur adaptatif, état dans D1 :
+- Cron toutes les **15 min** (point de départ). Coût de base ≈ 2 880 appels liste/mois ≈ 5,8 $
+  dans le pire cas.
+- Si `asleep` / `offline` : rien de plus. **Ne jamais appeler `wake_up`.**
+- Si `online` et une session est ouverte ou était en charge au tick précédent : lire
+  `vehicle_data` à chaque tick.
+- Si `online` sans charge en cours : lire `vehicle_data` au plus **une fois toutes les 30 min**
+  (point de départ), pour laisser la voiture s'endormir (des appels réguliers l'en empêchent).
+- Compter les appels du mois dans D1 ; au-delà d'un seuil (ex. 80 % du crédit), passer à la
+  liste seule, puis tout couper. L'UI affiche le compteur.
+
+À chaque lecture :
 1. Rafraîchir le token si nécessaire (stocker le nouveau refresh token avant tout autre appel).
-2. `GET /api/1/vehicles` → état (`online` / `asleep` / `offline`). Si pas `online` : stop.
-   **Ne jamais appeler `wake_up`.**
-3. Si `online` : `GET /api/1/vehicles/{id}/vehicle_data?endpoints=charge_state;location_data`.
+2. `GET /api/1/vehicles` → état.
+3. Si lecture prévue : `GET /api/1/vehicles/{id}/vehicle_data?endpoints=charge_state;location_data`.
 4. Logique de session :
-   - `charging_state == "Charging"` et pas de session ouverte → ouvrir (début, lat/lon,
-     % batterie, type : AC / Supercharger / DC tiers via `fast_charger_present` /
-     `fast_charger_type`).
+   - `charging_state == "Charging"` et pas de session ouverte → ouvrir (première observation,
+     lat/lon, % batterie, type `ac` ou `dc` via `fast_charger_present`).
    - Session ouverte et toujours en charge → mettre à jour kWh ajoutés, % batterie, dernière vue.
-   - Session ouverte et plus en charge → fermer avec les dernières valeurs **lues**
-     (`charge_energy_added` reste disponible après la fin de charge, jusqu'à la suivante).
+   - Session ouverte et plus en charge → fermer avec les dernières valeurs **lues**.
    - Si la voiture s'endort avant qu'on voie la fin, la session reste ouverte et est fermée
      au prochain réveil avec la valeur lue alors. Si une nouvelle charge a commencé entre-temps,
      fermer avec la dernière valeur connue et marquer la session « fin non observée ».
@@ -130,6 +150,10 @@ Un seul Worker :
 - Une session est rattachée au lieu le plus proche dans son rayon ; sinon elle apparaît en
   « Lieu inconnu » avec un bouton « Nommer ce lieu » qui crée le lieu à sa position.
 - Le prix d'un lieu s'applique à toutes ses sessions (pas d'historique de prix en v1).
+- **Recharges rapides (DC)** : Superchargeurs et bornes rapides tierces sont regroupées sur une
+  seule ligne « Recharge rapide » selon `charger_type = dc`, **avant** tout rattachement à un
+  lieu. Pas de montant (déjà facturé par l'opérateur). Décision de Claude.
+- Pas de lieu spécial « Maison » : c'est un lieu comme un autre, avec ou sans prix.
 
 ### 7.4 Interface
 
@@ -139,22 +163,24 @@ Période : [01/11/2026] → [30/11/2026]
 Chez Paul        3 recharges    58,2 kWh    13,40 €   ›
 Chez Maman       1 recharge     22,0 kWh     prix ?   ›
 Lieu inconnu     1 recharge      9,4 kWh     [Nommer]
-Maison           8 recharges   140,1 kWh       —
-Superchargeurs   2 recharges    61,0 kWh       —
+Maison           8 recharges   140,1 kWh     prix ?   ›
+Recharge rapide  2 recharges    61,0 kWh       —
 
 kWh = énergie ajoutée à la batterie, mesurée par la voiture.
 ```
 
 - Détail d'un lieu : liste des recharges (date, durée, kWh, % début → fin, montant), édition
   du nom / rayon / prix.
-- Page « Connexion Tesla » : état du token, bouton pour se (re)connecter.
+- Page « Connexion Tesla » : état du token, bouton pour se (re)connecter, compteur d'appels
+  API du mois.
 
 ### 7.5 Données (D1)
 
 - `tokens` : access token, refresh token, expiration.
+- `poller_state` : dernier état vu, dernière lecture `vehicle_data`, compteur d'appels du mois.
 - `places` : id, name, lat, lon, radius_m, price_per_kwh (nullable).
 - `sessions` : id, vehicle_id, started_at, ended_at, last_seen_at, lat, lon,
-  battery_start, battery_end, energy_added_kwh, charger_type, end_observed (bool),
+  battery_start, battery_end, energy_added_kwh, charger_type (`ac`/`dc`), end_observed (bool),
   place_id (nullable, calculé).
 
 ### 7.6 APK
@@ -167,8 +193,7 @@ kWh = énergie ajoutée à la batterie, mesurée par la voiture.
 
 ## 8. Laissé au constructeur
 
-- Fréquence du cron (point de départ : toutes les 5 min) et ajustement selon le coût réel
-  de la Fleet API ; vérifier sur `Billing & Limits` que l'usage reste sous le crédit gratuit.
+- Valeurs exactes de l'ordonnanceur (15 min, 30 min, seuil 80 %) selon le coût réel constaté.
 - Rayon par défaut d'un lieu (point de départ : 150 m).
 - Framework de l'UI web (HTML + JS simple suffit), styles, structure du code du Worker.
 - Gestion des erreurs API (429, 401, voiture hors ligne), logs.
