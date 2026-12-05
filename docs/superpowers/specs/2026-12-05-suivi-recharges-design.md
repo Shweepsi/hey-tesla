@@ -93,7 +93,7 @@ conversation.
         │ Worker Cloudflare │── D1 (sessions, lieux, tokens)
         │ tesla.cancelotti.fr
         └────────┬─────────┘
-                 │ HTTPS (derrière Cloudflare Access)
+                 │ HTTPS (clé privée)
            [APK WebView + clé] → UI web
 ```
 
