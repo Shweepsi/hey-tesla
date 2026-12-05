@@ -27,9 +27,11 @@
         <label>Prix du kWh (€) <input name="price" inputmode="decimal" placeholder="ex. 0,2516"></label>
         <p class="hint">Laisser vide si tu ne connais pas encore le prix.</p>
       </div>
+      <p class="status-line error" id="dlg-err" role="alert"></p>
       <menu>
-        <button value="cancel" formnovalidate class="btn secondary">Annuler</button>
+        <!-- Enregistrer d'abord : bouton par défaut de la touche Entrée ; Annuler affiché à gauche. -->
         <button value="ok" class="btn primary" id="dlg-ok">Enregistrer</button>
+        <button value="cancel" formnovalidate class="btn secondary">Annuler</button>
       </menu>
     </form>
   </dialog>

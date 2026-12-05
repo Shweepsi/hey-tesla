@@ -32,6 +32,8 @@ Tableau de bord Cloudflare → *Workers & Pages* → `hey-tesla` → *Settings* 
 
 Installe `app-release.apk` sur ton téléphone Android (autoriser l'installation depuis cette
 source si Android le demande). L'app ouvre directement l'interface, la clé d'accès est intégrée.
+Pour une nouvelle version (par exemple la 1.1, thème clair ou sombre et icône rouge), installe le
+nouvel APK par-dessus : tes réglages et ta connexion restent.
 
 ## 4. Brancher la voiture
 

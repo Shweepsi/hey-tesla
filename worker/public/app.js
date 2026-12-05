@@ -34,6 +34,7 @@ function showError(msg) {
   let el = document.getElementById("page-err");
   if (!el) { el = document.createElement("p"); el.id = "page-err"; el.className = "status-line error"; el.setAttribute("role", "alert"); app.append(el); }
   el.innerHTML = `${icon("Alert", 16)}<span>${esc(msg)}</span>`;
+  el.scrollIntoView({ block: "nearest" });
 }
 const errorLine = (msg) => `<p class="status-line error" role="alert">${icon("Alert", 16)}<span>${esc(msg)}</span></p>`;
 const PRICE_MISSING = `<span class="pill progress">prix ?</span>`;
@@ -127,6 +128,17 @@ function parsePrice(raw) {
 const dlg = document.getElementById("dlg");
 const dlgForm = document.getElementById("dlg-form");
 dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close("cancel"); }); // toucher le fond ferme
+const dlgErr = document.getElementById("dlg-err");
+let sheetHasFields = false;
+// Prix vérifié avant de fermer : la saisie reste en place si elle est invalide.
+dlgForm.addEventListener("submit", (e) => {
+  if (e.submitter?.value !== "ok" || !sheetHasFields) return;
+  if (Number.isNaN(parsePrice(dlgForm.price.value))) {
+    e.preventDefault();
+    dlgErr.innerHTML = `${icon("Alert", 16)}<span>Prix invalide.</span>`;
+    dlgForm.price.focus();
+  }
+});
 
 function openSheet({ title, text = null, fields, okLabel, okClass }) {
   document.getElementById("dlg-title").textContent = title;
@@ -135,6 +147,8 @@ function openSheet({ title, text = null, fields, okLabel, okClass }) {
   t.textContent = text ?? "";
   document.getElementById("dlg-fields").hidden = !fields;
   dlgForm.name.required = fields;
+  sheetHasFields = fields;
+  dlgErr.textContent = "";
   const ok = document.getElementById("dlg-ok");
   ok.textContent = okLabel;
   ok.className = `btn ${okClass}`;
@@ -158,7 +172,6 @@ async function nameUnknown(g) {
   if (!g || g.lat == null || g.lon == null) { showError("Position inconnue pour cette recharge."); return; }
   const r = await askPlace("Nommer ce lieu");
   if (!r || !r.name) return;
-  if (Number.isNaN(r.price)) { showError("Prix invalide."); return; }
   try {
     await api("/api/places", { method: "POST", body: JSON.stringify({ name: r.name, lat: g.lat, lon: g.lon, price_per_kwh: r.price }) });
     viewSummary();

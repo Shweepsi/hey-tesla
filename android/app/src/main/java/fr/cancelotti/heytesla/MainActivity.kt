@@ -70,8 +70,10 @@ class MainActivity : Activity() {
             val density = resources.displayMetrics.density
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                // Le clavier compte comme encart du bas : la feuille et les champs remontent avec lui.
+                val ime = insets.getInsets(WindowInsets.Type.ime())
                 insetTop = bars.top / density
-                insetBottom = bars.bottom / density
+                insetBottom = maxOf(bars.bottom, ime.bottom) / density
             } else {
                 insetTop = insets.systemWindowInsetTop / density
                 insetBottom = insets.systemWindowInsetBottom / density
@@ -94,8 +96,17 @@ class MainActivity : Activity() {
         web.saveState(outState)
     }
 
+    // Retour ferme d'abord une feuille ouverte (la WebView ne le transmet pas à la page).
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+        web.evaluateJavascript(CLOSE_SHEET_JS) { closed ->
+            if (closed == "true") return@evaluateJavascript
+            if (web.canGoBack()) web.goBack() else super@MainActivity.onBackPressed()
+        }
+    }
+
+    private companion object {
+        const val CLOSE_SHEET_JS =
+            "(function(){var d=document.querySelector('dialog[open]');if(d){d.close('cancel');return true}return false})()"
     }
 }
