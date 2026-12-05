@@ -1,15 +1,17 @@
 // Intègre worker/public/** dans src/static.gen.ts (pas d'upload d'assets séparé au déploiement).
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, extname } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("../public/", import.meta.url).pathname;
+// fileURLToPath : `.pathname` donne « /C:/… » sous Windows, que fs lit comme « C:\C:\… ».
+const root = fileURLToPath(new URL("../public/", import.meta.url));
 const types = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".pem": "application/x-pem-file" };
 const files = {};
 const walk = (dir) => {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p);
-    else files["/" + relative(root, p)] = { type: types[extname(p)] ?? "application/octet-stream", body: readFileSync(p, "utf8") };
+    else files["/" + relative(root, p).replaceAll("\\", "/")] = { type: types[extname(p)] ?? "application/octet-stream", body: readFileSync(p, "utf8") };
   }
 };
 walk(root);

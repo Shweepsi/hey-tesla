@@ -15,7 +15,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "1.1"
+        versionName = "1.2"
         buildConfigField("String", "BASE_URL", "\"https://tesla.cancelotti.fr\"")
         buildConfigField("String", "APP_KEY", "\"$appKey\"")
     }
