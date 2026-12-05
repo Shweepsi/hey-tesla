@@ -61,10 +61,12 @@ export async function getAccessToken(env: Env, now: number): Promise<string | nu
     client_id: env.TESLA_CLIENT_ID,
     refresh_token: row.refresh_token,
   });
-  if (!r.ok) {
+  if (r.status === 400 || r.status === 401) {
+    // invalid_grant : refresh token révoqué ou expiré → reconnexion manuelle.
     await env.DB.prepare("UPDATE tokens SET needs_reauth = 1 WHERE id = 1").run();
     return null;
   }
+  if (!r.ok) throw new Error(`Token Tesla : HTTP ${r.status}`);
   const t = (await r.json()) as TokenResponse;
   await saveTokens(env, t, now, row.refresh_token);
   return t.access_token;

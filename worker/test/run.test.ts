@@ -75,7 +75,26 @@ describe("runCollector", () => {
     car({ state: "online", data: { charging_state: "Complete", kwh: 9.4, battery: 52 } });
     await runCollector(env, t0 + 2 * TICK);
     s = await sessions();
-    expect(s[0]).toMatchObject({ energy_added_kwh: 9.4, battery_end: 52, ended_at: t0 + 2 * TICK, end_observed: 1 });
+    expect(s[0]).toMatchObject({ energy_added_kwh: 9.4, battery_end: 52, ended_at: null, last_seen_at: t0 + TICK });
+
+    vi.restoreAllMocks();
+    car({ state: "online", data: { charging_state: "Disconnected", kwh: 9.4, battery: 52 } });
+    await runCollector(env, t0 + 3 * TICK);
+    s = await sessions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ energy_added_kwh: 9.4, ended_at: t0 + TICK, end_observed: 1 });
+  });
+
+  it("pause puis reprise : une seule session, kWh non doublés", async () => {
+    const steps: [string, number, number][] = [["Charging", 15, 60], ["Stopped", 15, 70], ["Charging", 18, 74], ["Charging", 20, 76], ["Disconnected", 20, 76]];
+    for (const [i, [cs, kwh, battery]] of steps.entries()) {
+      vi.restoreAllMocks();
+      car({ state: "online", data: { charging_state: cs, kwh, battery } });
+      await runCollector(env, t0 + i * TICK);
+    }
+    const s = await sessions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ energy_added_kwh: 20, ended_at: t0 + 3 * TICK, end_observed: 1 });
   });
 
   it("erreur 408 sur vehicle_data : session inchangée, erreur notée, appel compté", async () => {
@@ -102,6 +121,14 @@ describe("runCollector", () => {
     const { calls } = car({ state: "online" });
     await runCollector(env, t0);
     expect(calls).toHaveLength(0);
+  });
+
+  it("token Tesla indisponible (503) : erreur notée, collecte reprendra", async () => {
+    await insertToken("tok", "ref", t0 - 1);
+    mockFetch((url) => (url.includes("/oauth2/v3/token") ? json({}, 503) : undefined));
+    await runCollector(env, t0);
+    expect((await poller()).last_error).toContain("503");
+    expect((await env.DB.prepare("SELECT needs_reauth FROM tokens").first<any>()).needs_reauth).toBe(0);
   });
 
   it("reconnexion nécessaire : aucune requête", async () => {

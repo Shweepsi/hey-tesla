@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authorizeUrl, exchangeCode, getAccessToken } from "../src/tesla/oauth";
+import { signState } from "../src/auth";
 import { authCookie, insertToken, json, mockFetch, resetDb } from "./helpers";
 
 const TOKEN_URL = "https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token";
@@ -90,11 +91,12 @@ describe("OAuth Tesla", () => {
   });
 
   it("/auth/callback valide échange le code et revient à #connexion", async () => {
+    const st = await signState("test-key");
     mockFetch((url) =>
       url === TOKEN_URL ? json({ access_token: "a1", refresh_token: "r1", expires_in: 28800 }) : undefined,
     );
-    const r = await SELF.fetch("https://tesla.cancelotti.fr/auth/callback?state=s1&code=c", {
-      headers: { Cookie: `${await authCookie()}; ht_state=s1` },
+    const r = await SELF.fetch(`https://tesla.cancelotti.fr/auth/callback?state=${encodeURIComponent(st)}&code=c`, {
+      headers: { Cookie: `${await authCookie()}; ht_state=${st}` },
       redirect: "manual",
     });
     expect(r.status).toBe(302);
@@ -102,19 +104,35 @@ describe("OAuth Tesla", () => {
     expect((await tokenRow()).refresh_token).toBe("r1");
   });
 
-  it("/auth/callback fonctionne sans cookie ht (retour cross-site depuis Tesla), grâce au state", async () => {
-    mockFetch((url) =>
-      url === TOKEN_URL ? json({ access_token: "a1", refresh_token: "r1", expires_in: 28800 }) : undefined,
-    );
-    const r = await SELF.fetch("https://tesla.cancelotti.fr/auth/callback?state=s1&code=c", {
-      headers: { Cookie: "ht_state=s1" },
-      redirect: "manual",
-    });
-    expect(r.status).toBe(302);
-  });
-
   it("/auth/callback sans cookie ht ni state → 404", async () => {
     const r = await SELF.fetch("https://tesla.cancelotti.fr/auth/callback?state=s1&code=c", { redirect: "manual" });
     expect(r.status).toBe(404);
+  });
+
+  it("refresh en erreur passagère (503) : pas de needs_reauth, erreur levée", async () => {
+    await insertToken("a1", "r1", now - 1);
+    mockFetch((url) => (url === TOKEN_URL ? json({}, 503) : undefined));
+    await expect(getAccessToken(env, now)).rejects.toThrow("503");
+    expect((await tokenRow()).needs_reauth).toBe(0);
+  });
+
+  it("/auth/callback avec un state forgé (cookie = paramètre, sans signature) → 404", async () => {
+    const r = await SELF.fetch("https://tesla.cancelotti.fr/auth/callback?state=x&code=c", {
+      headers: { Cookie: "ht_state=x" },
+      redirect: "manual",
+    });
+    expect(r.status).toBe(404);
+  });
+
+  it("/auth/login puis /auth/callback sans cookie ht : le state signé suffit", async () => {
+    const login = await SELF.fetch("https://tesla.cancelotti.fr/auth/login", { headers: { Cookie: await authCookie() }, redirect: "manual" });
+    const state = new URL(login.headers.get("Location")!).searchParams.get("state")!;
+    mockFetch((url) => (url === TOKEN_URL ? json({ access_token: "a9", refresh_token: "r9", expires_in: 28800 }) : undefined));
+    const r = await SELF.fetch(`https://tesla.cancelotti.fr/auth/callback?state=${encodeURIComponent(state)}&code=c`, {
+      headers: { Cookie: `ht_state=${state}` },
+      redirect: "manual",
+    });
+    expect(r.status).toBe(302);
+    expect((await tokenRow()).refresh_token).toBe("r9");
   });
 });

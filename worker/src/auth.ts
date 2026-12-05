@@ -12,6 +12,32 @@ export function cookieValue(appKey: string): Promise<string> {
   return sha256Hex(appKey);
 }
 
+async function hmacHex(key: string, msg: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** State OAuth signé avec APP_KEY : impossible à fabriquer sans la clé. */
+export async function signState(appKey: string): Promise<string> {
+  const nonce = crypto.randomUUID();
+  return `${nonce}.${await hmacHex(appKey, nonce)}`;
+}
+
+export async function verifyState(appKey: string, state: string | null): Promise<boolean> {
+  if (!appKey || !state) return false;
+  const [nonce, sig, ...rest] = state.split(".");
+  if (!nonce || !sig || rest.length) return false;
+  return safeEqual(sig, await hmacHex(appKey, nonce));
+}
+
+/** Vrai si le retour OAuth porte un state signé, identique au cookie posé par /auth/login. */
+export async function validCallbackState(req: Request, env: Env): Promise<boolean> {
+  const state = new URL(req.url).searchParams.get("state");
+  const cookie = readCookie(req, "ht_state");
+  return state !== null && cookie !== null && safeEqual(state, cookie) && verifyState(env.APP_KEY, state);
+}
+
 function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;

@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { checkAccess, readCookie } from "./auth";
+import { checkAccess, validCallbackState } from "./auth";
 import { handleAuth } from "./routes-auth";
 import { runCollector } from "./collector/run";
 import { handleApi } from "./api";
@@ -13,8 +13,9 @@ export default {
     if (url.pathname.startsWith("/.well-known/")) return env.ASSETS.fetch(req);
 
     // Retour OAuth depuis auth.tesla.com : le cookie ht (SameSite=Strict) n'est pas envoyé en
-    // navigation cross-site ; le cookie ht_state (posé par /auth/login, derrière la garde) en tient lieu.
-    if (url.pathname === "/auth/callback" && readCookie(req, "ht_state")) {
+    // navigation cross-site ; le state signé avec APP_KEY (posé par /auth/login, derrière la garde)
+    // et recopié dans le cookie ht_state en tient lieu.
+    if (url.pathname === "/auth/callback" && (await validCallbackState(req, env))) {
       return (await handleAuth(req, env, url)) ?? notFound();
     }
 

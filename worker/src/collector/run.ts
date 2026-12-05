@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { getAccessToken } from "../tesla/oauth";
 import { listVehicles, readVehicle } from "../tesla/api";
-import { decide, type Observation, type OpenSession, type SessionAction } from "./sessions";
+import { decide, type OpenSession, type SessionAction } from "./sessions";
 import { mayCallList, monthKey, rollMonth, shouldReadData, type PollerState } from "./scheduler";
 
 interface StateRow { month: string; api_calls: number; last_data_read_at: number | null; last_vehicle_state: string | null }
@@ -27,7 +27,6 @@ async function saveState(env: Env, s: PollerState, vehicleState: string | null, 
 }
 
 function applyAction(env: Env, vehicleId: string, a: SessionAction): D1PreparedStatement {
-  const progress = (o: Observation) => [o.energyAddedKwh, o.batteryLevel, o.at] as const;
   switch (a.kind) {
     case "open":
       return env.DB.prepare(
@@ -35,15 +34,17 @@ function applyAction(env: Env, vehicleId: string, a: SessionAction): D1PreparedS
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(vehicleId, a.obs.at, a.obs.at, a.obs.lat, a.obs.lon, a.obs.batteryLevel, a.obs.batteryLevel,
         a.obs.energyAddedKwh, a.obs.fastCharger ? "dc" : "ac");
+    // last_seen_at = dernière observation EN CHARGE : c'est la fin retenue quand la session se ferme.
     case "update":
-      return env.DB.prepare("UPDATE sessions SET energy_added_kwh = ?, battery_end = ?, last_seen_at = ? WHERE id = ?")
-        .bind(...progress(a.obs), a.id);
+      return env.DB.prepare(
+        "UPDATE sessions SET energy_added_kwh = ?, battery_end = ?, last_seen_at = CASE WHEN ? THEN ? ELSE last_seen_at END WHERE id = ?",
+      ).bind(a.obs.energyAddedKwh, a.obs.batteryLevel, a.obs.charging ? 1 : 0, a.obs.at, a.id);
     case "close":
       return a.obs
         ? env.DB.prepare(
-            "UPDATE sessions SET energy_added_kwh = ?, battery_end = ?, last_seen_at = ?, ended_at = ?, end_observed = ? WHERE id = ?",
-          ).bind(...progress(a.obs), a.at, a.endObserved ? 1 : 0, a.id)
-        : env.DB.prepare("UPDATE sessions SET ended_at = ?, end_observed = ? WHERE id = ?")
+            "UPDATE sessions SET energy_added_kwh = ?, battery_end = ?, ended_at = COALESCE(?, last_seen_at), end_observed = ? WHERE id = ?",
+          ).bind(a.obs.energyAddedKwh, a.obs.batteryLevel, a.at, a.endObserved ? 1 : 0, a.id)
+        : env.DB.prepare("UPDATE sessions SET ended_at = COALESCE(?, last_seen_at), end_observed = ? WHERE id = ?")
             .bind(a.at, a.endObserved ? 1 : 0, a.id);
   }
 }
@@ -65,8 +66,8 @@ export async function runCollector(env: Env, now: number): Promise<void> {
     vehicleState = vehicle.state;
 
     const open = await env.DB.prepare(
-      "SELECT id, energy_added_kwh, battery_end FROM sessions WHERE vehicle_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
-    ).bind(vehicle.id).first<{ id: number; energy_added_kwh: number; battery_end: number | null }>();
+      "SELECT id, energy_added_kwh, battery_end, lat, lon FROM sessions WHERE vehicle_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
+    ).bind(vehicle.id).first<{ id: number; energy_added_kwh: number; battery_end: number | null; lat: number | null; lon: number | null }>();
     if (!shouldReadData(state, vehicle.state, open !== null, now)) return;
 
     state.apiCalls++;
@@ -75,7 +76,7 @@ export async function runCollector(env: Env, now: number): Promise<void> {
     if (!read.ok) { error = `HTTP ${read.status}`; return; }
 
     const openSession: OpenSession | null = open
-      ? { id: open.id, energyAddedKwh: open.energy_added_kwh, batteryEnd: open.battery_end }
+      ? { id: open.id, energyAddedKwh: open.energy_added_kwh, batteryEnd: open.battery_end, lat: open.lat, lon: open.lon }
       : null;
     const actions = decide(openSession, read.obs);
     if (actions.length) await env.DB.batch(actions.map((a) => applyAction(env, vehicle.id, a)));

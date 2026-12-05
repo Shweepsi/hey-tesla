@@ -1,10 +1,10 @@
 import type { Env } from "./env";
-import { readCookie } from "./auth";
+import { signState, validCallbackState } from "./auth";
 import { authorizeUrl, exchangeCode } from "./tesla/oauth";
 
 export async function handleAuth(req: Request, env: Env, url: URL): Promise<Response | null> {
   if (url.pathname === "/auth/login") {
-    const state = crypto.randomUUID();
+    const state = await signState(env.APP_KEY);
     return new Response(null, {
       status: 302,
       headers: {
@@ -14,9 +14,8 @@ export async function handleAuth(req: Request, env: Env, url: URL): Promise<Resp
     });
   }
   if (url.pathname === "/auth/callback") {
-    const state = url.searchParams.get("state");
     const code = url.searchParams.get("code");
-    if (!state || !code || state !== readCookie(req, "ht_state")) {
+    if (!code || !(await validCallbackState(req, env))) {
       return new Response("State invalide", { status: 400 });
     }
     try {

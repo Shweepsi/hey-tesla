@@ -28,6 +28,7 @@ export async function readVehicle(token: string, id: string, now: number): Promi
     obs: {
       at: now,
       charging: cs.charging_state === "Charging",
+      plugged: typeof cs.charging_state === "string" && cs.charging_state !== "Disconnected",
       energyAddedKwh: Number(cs.charge_energy_added ?? 0),
       batteryLevel: Number(cs.battery_level ?? 0),
       fastCharger: cs.fast_charger_present === true,
