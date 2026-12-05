@@ -4,13 +4,14 @@ import { handleAuth } from "./routes-auth";
 import { runCollector } from "./collector/run";
 import { handleApi } from "./api";
 import { registerPartner } from "./admin";
+import { serveStatic } from "./static";
 
 export const notFound = () => new Response("Not found", { status: 404 });
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname.startsWith("/.well-known/")) return env.ASSETS.fetch(req);
+    if (url.pathname.startsWith("/.well-known/")) return serveStatic(url.pathname) ?? notFound();
 
     // Retour OAuth depuis auth.tesla.com : le cookie ht (SameSite=Strict) n'est pas envoyé en
     // navigation cross-site ; le state signé avec APP_KEY (posé par /auth/login, derrière la garde)
@@ -29,7 +30,7 @@ export default {
     }
     if (url.pathname.startsWith("/api/")) return (await handleApi(req, env, url)) ?? notFound();
 
-    return env.ASSETS.fetch(req);
+    return serveStatic(url.pathname) ?? notFound();
   },
 
   async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {

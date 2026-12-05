@@ -9,3 +9,4 @@ android/local.properties
 .superpowers
 *.keystore
 *.jks
+src/static.gen.ts

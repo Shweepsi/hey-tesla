@@ -3,9 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "embed": "node scripts/embed.mjs",
+    "pretest": "node scripts/embed.mjs",
     "test": "vitest run",
+    "predeploy": "node scripts/embed.mjs",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node scripts/embed.mjs && tsc --noEmit"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.3",
