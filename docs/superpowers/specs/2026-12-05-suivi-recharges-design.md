@@ -41,7 +41,7 @@ L'app remplace donc le suivi des recharges de Tessie, en version minimale, hébe
 
 ## 5. Contraintes
 
-- **Backend : Cloudflare uniquement** (Workers, Cron Triggers, D1, Access). Compte existant,
+- **Backend : Cloudflare uniquement** (Workers, Cron Triggers, D1). Compte existant,
   plan Free. Domaine : **`tesla.cancelotti.fr`** (zone `cancelotti.fr` déjà sur Cloudflare).
 - **Tesla Fleet API officielle**, région Europe (`fleet-api.prd.eu.vn.cloud.tesla.com`).
   - Clé publique EC (prime256v1) servie à
@@ -94,7 +94,7 @@ conversation.
         │ tesla.cancelotti.fr
         └────────┬─────────┘
                  │ HTTPS (derrière Cloudflare Access)
-           [APK WebView] → UI web
+           [APK WebView + clé] → UI web
 ```
 
 Un seul Worker :
@@ -103,8 +103,17 @@ Un seul Worker :
 - `scheduled()` : collecte.
 - `GET /` + petite API JSON (`/api/...`) : UI et données.
 
-**Protection** : Cloudflare Access (gratuit) sur tout `tesla.cancelotti.fr`, sauf
-`/.well-known/*` qui doit rester public pour Tesla. Connexion par code reçu par e-mail.
+**Protection : clé privée injectée dans l'APK** (demande du propriétaire ; app strictement
+personnelle, pas de Cloudflare Access).
+- Une clé aléatoire longue (≥ 32 octets) est stockée en **secret du Worker** (`APP_KEY`) et en
+  **secret GitHub Actions**, injectée dans l'APK au build (`BuildConfig`), jamais commitée.
+- Au démarrage, l'APK ouvre `https://tesla.cancelotti.fr/?key=<APP_KEY>` ; le Worker compare
+  (comparaison à temps constant), pose un cookie `HttpOnly; Secure; SameSite=Strict` longue
+  durée et redirige vers `/` sans la clé dans l'URL. Les requêtes suivantes passent par le cookie.
+- Toute route sans cookie/clé valide → 404. Seule exception : `/.well-known/*`, public pour Tesla.
+- L'OAuth Tesla se fait depuis l'app (cookie présent) ; `/auth/callback` exige aussi le cookie.
+- Limite assumée : quiconque obtient l'APK peut en extraire la clé. Changer la clé = changer
+  le secret du Worker et reconstruire l'APK.
 
 ### 7.2 Collecte (cron)
 
@@ -185,8 +194,8 @@ kWh = énergie ajoutée à la batterie, mesurée par la voiture.
 
 ### 7.6 APK
 
-- Projet Android minimal : une activité WebView plein écran sur `https://tesla.cancelotti.fr`,
-  cookies persistants (pour Cloudflare Access), bouton retour = historique web.
+- Projet Android minimal : une activité WebView plein écran sur `https://tesla.cancelotti.fr`
+  (avec la clé, cf. 7.1), cookies persistants, bouton retour = historique web.
 - Construit par un workflow GitHub Actions ; l'APK est publié en artefact / release GitHub.
   Signature avec une clé stockée en secret du dépôt (même clé à chaque build pour pouvoir
   mettre à jour sans désinstaller).
