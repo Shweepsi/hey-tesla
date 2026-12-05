@@ -20,11 +20,9 @@ Note le **Client ID** et le **Client Secret**.
 
 ## 2. Donner ces identifiants au serveur
 
-Tableau de bord Cloudflare → *Workers & Pages* → `hey-tesla` → *Settings* →
-*Variables and Secrets* → *Add* (type **Secret**) :
-
-- `TESLA_CLIENT_ID` = le Client ID
-- `TESLA_CLIENT_SECRET` = le Client Secret
+Le plus simple : dans hey-kit, *Mes apps* → HeyTesla, saisis `TESLA_CLIENT_ID` et
+`TESLA_CLIENT_SECRET` ; le kit les envoie au Worker. À la main : tableau de bord Cloudflare →
+*Workers & Pages* → `hey-tesla` → *Settings* → *Variables and Secrets* → *Add* (type **Secret**).
 
 (Ne les colle jamais dans une conversation.)
 
@@ -32,8 +30,14 @@ Tableau de bord Cloudflare → *Workers & Pages* → `hey-tesla` → *Settings* 
 
 Installe `app-release.apk` sur ton téléphone Android (autoriser l'installation depuis cette
 source si Android le demande). L'app ouvre directement l'interface, la clé d'accès est intégrée.
-Pour une nouvelle version (par exemple la 1.1, thème clair ou sombre et icône rouge), installe le
-nouvel APK par-dessus : tes réglages et ta connexion restent.
+Version actuelle : **1.2** (look HeyWatchlist, thème clair ou sombre selon le téléphone, icône
+rouge). Pour une nouvelle version, installe le nouvel APK par-dessus : tes réglages et ta
+connexion restent.
+
+Si l'app affiche « Not found » : la clé intégrée à l'APK n'est pas celle du Worker (`APP_KEY`).
+Renvoie `APP_KEY` depuis hey-kit (GitHub et Worker en même temps), recompile l'APK, puis efface
+les données de l'app (Réglages → Applications → Hey Tesla → Stockage) : l'ancien cookie `ht` de
+l'ancienne clé empêcherait sinon d'envoyer la nouvelle.
 
 ## 4. Brancher la voiture
 
@@ -60,7 +64,9 @@ Dans l'app, touche le bouton rond des réglages en haut à droite (Connexion Tes
 
 - **Historique Tessie** : avant de résilier, tu peux exporter tes recharges depuis Tessie.
   L'import n'est pas encore géré par l'app.
-- **Reconstruire l'APK par GitHub Actions** : ajoute dans le dépôt (*Settings → Secrets and
+- **Déployer le Worker** : depuis `worker/`, `npm run deploy` (fonctionne aussi sous Windows).
+- **Reconstruire l'APK par GitHub Actions** : le plus simple est hey-kit (*Mes apps* → HeyTesla),
+  qui crée et envoie les secrets. À la main, ajoute dans le dépôt (*Settings → Secrets and
   variables → Actions*) les secrets `APP_KEY`, `ANDROID_KEYSTORE_B64`, `KEYSTORE_PASSWORD`,
   `KEY_ALIAS`, `KEY_PASSWORD`, puis lance le workflow *Android APK* à la main. Les valeurs
   viennent de la clé d'accès et du keystore générés lors du premier build : garde-les en lieu
