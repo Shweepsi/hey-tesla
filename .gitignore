@@ -10,3 +10,4 @@ android/local.properties
 *.keystore
 *.jks
 src/static.gen.ts
+dist
