@@ -56,7 +56,12 @@ Dans l'app, touche le bouton rond des réglages en haut à droite (Connexion Tes
 - Chaque recharge apparaît automatiquement, en « Lieu inconnu » la première fois.
 - Touche **Nommer** pour créer le lieu (« Chez Paul ») et indique le prix du kWh de ton hôte.
   Les recharges suivantes à moins de 150 m y seront rattachées.
-- Les montants ne sont calculés que pour les lieux qui ont un prix. Les kWh affichés sont ceux
+- **Le prix change ?** Dans la page du lieu, carte « Prix du kWh », touche **Nouveau prix** et
+  choisis la date de début : les recharges d'avant gardent l'ancien prix. Date vide = le prix vaut
+  pour toutes les recharges du lieu.
+- **Une recharge à un prix exceptionnel** (promo, borne différente) : touche la recharge et
+  indique son prix. Vide = retour au prix du lieu.
+- Les montants ne sont calculés que pour les recharges qui ont un prix. Les kWh affichés sont ceux
   ajoutés à la batterie, mesurés par la voiture ; le compteur de ton hôte en voit un peu plus
   (pertes de charge).
 
@@ -65,6 +70,7 @@ Dans l'app, touche le bouton rond des réglages en haut à droite (Connexion Tes
 - **Historique Tessie** : avant de résilier, tu peux exporter tes recharges depuis Tessie.
   L'import n'est pas encore géré par l'app.
 - **Déployer le Worker** : depuis `worker/`, `npm run deploy` (fonctionne aussi sous Windows).
+  La commande met d'abord la base à jour (migrations) : réponds `y` si Wrangler le demande.
 - **Reconstruire l'APK par GitHub Actions** : le plus simple est hey-kit (*Mes apps* → HeyTesla),
   qui crée et envoie les secrets. À la main, ajoute dans le dépôt (*Settings → Secrets and
   variables → Actions*) les secrets `APP_KEY`, `ANDROID_KEYSTORE_B64`, `KEYSTORE_PASSWORD`,

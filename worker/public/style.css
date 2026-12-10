@@ -75,12 +75,20 @@ label.field:focus-within { box-shadow: inset 0 1px 0 var(--glassHighlight), inse
   gap: var(--space-2) var(--space-12); color: inherit; text-decoration: none;
   transition: transform 150ms;
 }
-a.row:active { transform: scale(0.98); }
+a.row:active, button.row:active { transform: scale(0.98); }
+button.row { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
 .row .name { grid-column: 1; font-weight: 600; overflow-wrap: anywhere; }
 .row .meta { grid-column: 1; font-size: 13px; line-height: 17px; color: var(--onBackgroundMuted); }
 .row .amount { grid-column: 2; grid-row: 1; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row .kwh { grid-column: 2; grid-row: 2; text-align: right; font-size: 13px; line-height: 17px; color: var(--onBackgroundMuted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row .chev { grid-column: 3; grid-row: 1 / span 2; color: var(--onBackgroundMuted); }
+/* Historique des prix d'un lieu */
+.prices { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-8); }
+.prices li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-12); }
+.prices .price { font-weight: 600; font-variant-numeric: tabular-nums; }
+.prices .since { grid-row: 2; font-size: 13px; line-height: 17px; color: var(--onBackgroundMuted); }
+.prices .round { grid-column: 2; grid-row: 1 / span 2; }
+.round.small { width: 40px; height: 40px; }
 .dash { color: var(--onBackgroundMuted); }
 .total { display: flex; justify-content: space-between; gap: var(--space-12); padding: var(--space-16) var(--space-4) 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 

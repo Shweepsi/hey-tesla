@@ -23,7 +23,8 @@ async function addSession(id: number, startedAt: number, kwh: number, lat: numbe
 
 beforeEach(async () => {
   await resetDb();
-  await env.DB.prepare("INSERT INTO places (id, name, lat, lon, radius_m, price_per_kwh) VALUES (1, 'Chez Paul', 48.85, 2.35, 150, 0.25)").run();
+  await env.DB.prepare("INSERT INTO places (id, name, lat, lon, radius_m) VALUES (1, 'Chez Paul', 48.85, 2.35, 150)").run();
+  await env.DB.prepare("INSERT INTO place_prices (id, place_id, valid_from, price_per_kwh) VALUES (1, 1, 0, 0.25)").run();
   await addSession(1, d(3), 10, 48.8501, 2.3501);
   await addSession(2, d(10), 12, 48.8502, 2.35);
   await addSession(3, d(12), 9.4, 45.75, 4.85);
@@ -43,7 +44,7 @@ describe("API", () => {
   });
 
   it("lieu sans prix : montant null et priceMissing", async () => {
-    await api("/api/places/1", { method: "PATCH", body: JSON.stringify({ price_per_kwh: null }) });
+    expect((await api("/api/places/1/prices/1", { method: "DELETE" })).status).toBe(204);
     const { groups } = (await (await api(`/api/summary?from=${FROM}&to=${TO}`)).json()) as any;
     expect(groups[0]).toMatchObject({ amount: null, priceMissing: true });
   });
@@ -59,7 +60,57 @@ describe("API", () => {
     const r = await api(`/api/sessions?placeId=1&from=${FROM}&to=${TO}`);
     const { sessions } = (await r.json()) as any;
     expect(sessions.map((s: any) => s.id)).toEqual([2, 1]);
-    expect(sessions[0]).toMatchObject({ kwh: 12, amount: 3, batteryStart: 40, batteryEnd: 60, endObserved: true });
+    expect(sessions[0]).toMatchObject({ kwh: 12, amount: 3, pricePerKwh: 0.25, priceOverride: null, batteryStart: 40, batteryEnd: 60, endObserved: true });
+  });
+
+  it("nouveau prix à partir d'une date : les recharges d'avant gardent l'ancien", async () => {
+    const r = await api("/api/places/1/prices", { method: "POST", body: JSON.stringify({ price_per_kwh: 0.3, from: d(5, 0) }) });
+    expect(r.status).toBe(201);
+    expect(((await r.json()) as any).prices.map((p: any) => [p.valid_from, p.price_per_kwh])).toEqual([[d(5, 0), 0.3], [0, 0.25]]);
+    const { sessions, prices } = (await (await api(`/api/sessions?placeId=1&from=${FROM}&to=${TO}`)).json()) as any;
+    expect(prices).toHaveLength(2);
+    expect(sessions.map((s: any) => s.amount)).toEqual([3.6, 2.5]);
+    const { groups } = (await (await api(`/api/summary?from=${FROM}&to=${TO}`)).json()) as any;
+    expect(groups[0]).toMatchObject({ amount: 6.1, priceMissing: false });
+  });
+
+  it("même date : le prix est remplacé", async () => {
+    await api("/api/places/1/prices", { method: "POST", body: JSON.stringify({ price_per_kwh: 0.2, from: 0 }) });
+    const { prices } = (await (await api(`/api/sessions?placeId=1&from=${FROM}&to=${TO}`)).json()) as any;
+    expect(prices.map((p: any) => p.price_per_kwh)).toEqual([0.2]);
+  });
+
+  it("premier prix à partir d'une date : les recharges d'avant restent sans prix", async () => {
+    await api("/api/places/1/prices/1", { method: "DELETE" });
+    await api("/api/places/1/prices", { method: "POST", body: JSON.stringify({ price_per_kwh: 0.3, from: d(5, 0) }) });
+    const { sessions } = (await (await api(`/api/sessions?placeId=1&from=${FROM}&to=${TO}`)).json()) as any;
+    expect(sessions.map((s: any) => s.amount)).toEqual([3.6, null]);
+    const { groups } = (await (await api(`/api/summary?from=${FROM}&to=${TO}`)).json()) as any;
+    expect(groups[0]).toMatchObject({ amount: null, priceMissing: true });
+  });
+
+  it("refuse un prix ou une date invalide", async () => {
+    for (const body of [{ price_per_kwh: -1, from: 0 }, { price_per_kwh: "x", from: 0 }, { price_per_kwh: 0.2, from: -5 }, { price_per_kwh: 0.2 }]) {
+      expect((await api("/api/places/1/prices", { method: "POST", body: JSON.stringify(body) })).status).toBe(400);
+    }
+    expect((await api("/api/places/9/prices", { method: "POST", body: JSON.stringify({ price_per_kwh: 0.2, from: 0 }) })).status).toBe(404);
+  });
+
+  it("prix corrigé d'une recharge, puis retour au prix du lieu", async () => {
+    expect((await api("/api/sessions/2", { method: "PATCH", body: JSON.stringify({ price_per_kwh: 0.1 }) })).status).toBe(204);
+    let { sessions } = (await (await api(`/api/sessions?placeId=1&from=${FROM}&to=${TO}`)).json()) as any;
+    expect(sessions[0]).toMatchObject({ id: 2, priceOverride: 0.1, pricePerKwh: 0.1, amount: 1.2 });
+    const { groups } = (await (await api(`/api/summary?from=${FROM}&to=${TO}`)).json()) as any;
+    expect(groups[0].amount).toBe(3.7);
+    await api("/api/sessions/2", { method: "PATCH", body: JSON.stringify({ price_per_kwh: null }) });
+    ({ sessions } = (await (await api(`/api/sessions?placeId=1&from=${FROM}&to=${TO}`)).json()) as any);
+    expect(sessions[0]).toMatchObject({ priceOverride: null, amount: 3 });
+  });
+
+  it("prix corrigé : valeur invalide ou recharge inconnue", async () => {
+    expect((await api("/api/sessions/2", { method: "PATCH", body: JSON.stringify({ price_per_kwh: -1 }) })).status).toBe(400);
+    expect((await api("/api/sessions/2", { method: "PATCH", body: "{}" })).status).toBe(400);
+    expect((await api("/api/sessions/99", { method: "PATCH", body: JSON.stringify({ price_per_kwh: 0.1 }) })).status).toBe(404);
   });
 
   it("liste une recharge inconnue", async () => {
@@ -76,8 +127,9 @@ describe("API", () => {
 
   it("modifie puis supprime un lieu", async () => {
     const p = await api("/api/places/1", { method: "PATCH", body: JSON.stringify({ name: "Paul", radius_m: 300 }) });
-    expect(await p.json()).toMatchObject({ name: "Paul", radius_m: 300, price_per_kwh: 0.25 });
+    expect(await p.json()).toMatchObject({ name: "Paul", radius_m: 300 });
     expect((await api("/api/places/1", { method: "DELETE" })).status).toBe(204);
+    expect((await env.DB.prepare("SELECT COUNT(*) n FROM place_prices").first<any>()).n).toBe(0);
     expect((await api("/api/places/1", { method: "PATCH", body: "{}" })).status).toBe(404);
   });
 
