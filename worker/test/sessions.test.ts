@@ -99,4 +99,11 @@ describe("decide", () => {
     const o = obs({ plugged: true, complete: true, energyAddedKwh: 22.9, batteryLevel: 65 });
     expect(decide(open({ id: 7, open: false, energyAddedKwh: 22.9, batteryEnd: 65 }), o)).toEqual([]);
   });
+
+  it("compteur à peine plus bas (relecture après la fin) : même session", () => {
+    const o = obs({ plugged: true, complete: true, energyAddedKwh: 44.0, batteryLevel: 100 });
+    expect(decide(open({ energyAddedKwh: 44.06, batteryEnd: 100 }), o)).toEqual([
+      { kind: "close", id: 3, obs: o, endObserved: true, at: null },
+    ]);
+  });
 });
