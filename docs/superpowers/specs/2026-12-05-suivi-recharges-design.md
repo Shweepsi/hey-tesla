@@ -148,7 +148,14 @@ Ordonnanceur adaptatif, état dans D1 :
    - `charging_state == "Charging"` et pas de session ouverte → ouvrir (première observation,
      lat/lon, % batterie, type `ac` ou `dc` via `fast_charger_present`).
    - Session ouverte et toujours en charge → mettre à jour kWh ajoutés, % batterie, dernière vue.
-   - Session ouverte et plus en charge → fermer avec les dernières valeurs **lues**.
+   - Session ouverte et débranchée, ou charge terminée (`Complete`) câble encore branché → fermer
+     avec les dernières valeurs **lues** ; fin = dernière observation en charge. Une pause
+     (`Stopped`) garde la session ouverte.
+   - Charge qui reprend avec un compteur `charge_energy_added` non remis à zéro, au même endroit,
+     batterie pas plus basse (coupure par une mise à jour logicielle, « Disconnected » passager…)
+     → rouvrir la dernière session, pas en ouvrir une seconde : sinon l'énergie déjà comptée
+     le serait deux fois.
+   - Réponse sans `charging_state` ni `battery_level` → ignorée (erreur notée).
    - Si la voiture s'endort avant qu'on voie la fin, la session reste ouverte et est fermée
      au prochain réveil avec la valeur lue alors. Si une nouvelle charge a commencé entre-temps,
      fermer avec la dernière valeur connue et marquer la session « fin non observée ».

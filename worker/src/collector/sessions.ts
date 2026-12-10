@@ -5,6 +5,8 @@ export interface Observation {
   charging: boolean;
   /** Câble branché (tout état sauf « Disconnected »). */
   plugged: boolean;
+  /** Charge terminée (limite atteinte), câble encore branché. */
+  complete: boolean;
   energyAddedKwh: number;
   batteryLevel: number;
   lat: number | null;
@@ -12,8 +14,10 @@ export interface Observation {
   fastCharger: boolean;
 }
 
-export interface OpenSession {
+/** Dernière session connue de la voiture, ouverte ou non. */
+export interface LastSession {
   id: number;
+  open: boolean;
   energyAddedKwh: number;
   batteryEnd: number | null;
   lat: number | null;
@@ -24,33 +28,41 @@ export interface OpenSession {
 export type SessionAction =
   | { kind: "open"; obs: Observation }
   | { kind: "update"; id: number; obs: Observation }
+  | { kind: "reopen"; id: number; obs: Observation }
   | { kind: "close"; id: number; obs: Observation | null; endObserved: boolean; at: number | null };
 
 export const SAME_PLACE_M = 200;
 const BATTERY_TOLERANCE = 1;
 
 /**
- * charge_energy_added cumule toute la session tant que la voiture reste branchée (pauses comprises)
- * et reste lisible après la fin. Une autre session est reconnue à un compteur plus petit, une
- * batterie plus basse que la fin connue, ou une position différente.
+ * charge_energy_added cumule toute la recharge (pauses et coupures comprises) et reste lisible après
+ * la fin ; la voiture ne le remet à zéro qu'au début d'une nouvelle recharge. Une autre recharge est
+ * reconnue à un compteur plus petit, une batterie plus basse que la fin connue, ou une position différente.
  */
-function isOtherSession(open: OpenSession, obs: Observation): boolean {
-  if (obs.energyAddedKwh < open.energyAddedKwh) return true;
-  if (open.batteryEnd !== null && obs.batteryLevel < open.batteryEnd - BATTERY_TOLERANCE) return true;
-  if (open.lat !== null && open.lon !== null && obs.lat !== null && obs.lon !== null) {
-    if (distanceM(open.lat, open.lon, obs.lat, obs.lon) > SAME_PLACE_M) return true;
+function isOtherSession(last: LastSession, obs: Observation): boolean {
+  if (obs.energyAddedKwh < last.energyAddedKwh) return true;
+  if (last.batteryEnd !== null && obs.batteryLevel < last.batteryEnd - BATTERY_TOLERANCE) return true;
+  if (last.lat !== null && last.lon !== null && obs.lat !== null && obs.lon !== null) {
+    if (distanceM(last.lat, last.lon, obs.lat, obs.lon) > SAME_PLACE_M) return true;
   }
   return false;
 }
 
-export function decide(open: OpenSession | null, obs: Observation): SessionAction[] {
-  if (!open) return obs.charging ? [{ kind: "open", obs }] : [];
+export function decide(last: LastSession | null, obs: Observation): SessionAction[] {
+  if (!last?.open) {
+    if (!obs.charging) return [];
+    // Compteur non remis à zéro : la recharge reprend après une coupure (mise à jour logicielle de
+    // la voiture, « Disconnected » passager…). On rouvre la session au lieu d'en compter une seconde.
+    if (last && !isOtherSession(last, obs)) return [{ kind: "reopen", id: last.id, obs }];
+    return [{ kind: "open", obs }];
+  }
 
-  if (isOtherSession(open, obs)) {
-    const close: SessionAction = { kind: "close", id: open.id, obs: null, endObserved: false, at: null };
+  if (isOtherSession(last, obs)) {
+    const close: SessionAction = { kind: "close", id: last.id, obs: null, endObserved: false, at: null };
     const startsNew = obs.charging || (obs.plugged && obs.energyAddedKwh > 0);
     return startsNew ? [close, { kind: "open", obs }] : [close];
   }
-  if (obs.plugged) return [{ kind: "update", id: open.id, obs }];
-  return [{ kind: "close", id: open.id, obs, endObserved: true, at: null }];
+  // Débranchée, ou charge terminée câble encore branché : fin = dernière observation en charge.
+  if (!obs.plugged || obs.complete) return [{ kind: "close", id: last.id, obs, endObserved: true, at: null }];
+  return [{ kind: "update", id: last.id, obs }];
 }

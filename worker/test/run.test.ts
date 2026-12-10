@@ -7,7 +7,7 @@ const FLEET = "https://fleet-api.prd.eu.vn.cloud.tesla.com";
 const t0 = Date.UTC(2026, 11, 5, 20, 0);
 const TICK = 15 * 60_000;
 
-type Car = { state: string; data?: { status?: number; charging_state?: string; kwh?: number; battery?: number } };
+type Car = { state: string; data?: { status?: number; charging_state?: string; kwh?: number; battery?: number; noCharge?: boolean } };
 
 function car(c: Car) {
   return mockFetch((url) => {
@@ -15,6 +15,7 @@ function car(c: Car) {
     if (url.startsWith(`${FLEET}/api/1/vehicles/111/vehicle_data`)) {
       const d = c.data ?? {};
       if (d.status && d.status !== 200) return json({ error: "vehicle unavailable" }, d.status);
+      if (d.noCharge) return json({ response: { drive_state: { latitude: 48.85, longitude: 2.35 } } });
       return json({
         response: {
           charge_state: {
@@ -75,7 +76,7 @@ describe("runCollector", () => {
     car({ state: "online", data: { charging_state: "Complete", kwh: 9.4, battery: 52 } });
     await runCollector(env, t0 + 2 * TICK);
     s = await sessions();
-    expect(s[0]).toMatchObject({ energy_added_kwh: 9.4, battery_end: 52, ended_at: null, last_seen_at: t0 + TICK });
+    expect(s[0]).toMatchObject({ energy_added_kwh: 9.4, battery_end: 52, ended_at: t0 + TICK, end_observed: 1 });
 
     vi.restoreAllMocks();
     car({ state: "online", data: { charging_state: "Disconnected", kwh: 9.4, battery: 52 } });
@@ -95,6 +96,33 @@ describe("runCollector", () => {
     const s = await sessions();
     expect(s).toHaveLength(1);
     expect(s[0]).toMatchObject({ energy_added_kwh: 20, ended_at: t0 + 3 * TICK, end_observed: 1 });
+  });
+
+  it("recharge coupée par une mise à jour puis reprise : une seule session, kWh non doublés", async () => {
+    const steps: [string, number, number][] = [
+      ["Charging", 1.5, 35], ["Charging", 22.9, 65], ["Disconnected", 22.9, 65],
+      ["Charging", 23.6, 66], ["Charging", 43.8, 99], ["Complete", 44.1, 100],
+    ];
+    for (const [i, [cs, kwh, battery]] of steps.entries()) {
+      vi.restoreAllMocks();
+      car({ state: "online", data: { charging_state: cs, kwh, battery } });
+      await runCollector(env, t0 + i * TICK);
+    }
+    const s = await sessions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({
+      started_at: t0, battery_start: 35, battery_end: 100, energy_added_kwh: 44.1, ended_at: t0 + 4 * TICK, end_observed: 1,
+    });
+  });
+
+  it("réponse sans état de charge : session inchangée, erreur notée", async () => {
+    await env.DB.prepare(
+      "INSERT INTO sessions (id, vehicle_id, started_at, last_seen_at, battery_end, energy_added_kwh, charger_type) VALUES (5, '111', ?, ?, 65, 22.9, 'ac')",
+    ).bind(t0 - TICK, t0 - TICK).run();
+    car({ state: "online", data: { noCharge: true } });
+    await runCollector(env, t0);
+    expect((await sessions())[0]).toMatchObject({ energy_added_kwh: 22.9, battery_end: 65, ended_at: null });
+    expect((await poller()).last_error).toBe("Données de charge absentes");
   });
 
   it("erreur 408 sur vehicle_data : session inchangée, erreur notée, appel compté", async () => {
