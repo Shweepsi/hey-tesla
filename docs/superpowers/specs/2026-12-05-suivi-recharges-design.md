@@ -165,7 +165,8 @@ Ordonnanceur adaptatif, état dans D1 :
 - Un lieu = nom, lat, lon, rayon, prix €/kWh (optionnel).
 - Une session est rattachée au lieu le plus proche dans son rayon ; sinon elle apparaît en
   « Lieu inconnu » avec un bouton « Nommer ce lieu » qui crée le lieu à sa position.
-- Le prix d'un lieu s'applique à toutes ses sessions (pas d'historique de prix en v1).
+- Un lieu a des prix datés (« à partir du ») : une session prend le dernier prix commencé avant
+  elle. Une session peut recevoir un prix corrigé à la main, prioritaire.
 - **Recharges rapides (DC)** : Superchargeurs et bornes rapides tierces sont regroupées sur une
   seule ligne « Recharge rapide » selon `charger_type = dc`, **avant** tout rattachement à un
   lieu. Pas de montant (déjà facturé par l'opérateur). Décision de Claude.

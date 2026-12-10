@@ -4,7 +4,18 @@ export interface Place {
   lat: number;
   lon: number;
   radius_m: number;
-  price_per_kwh: number | null;
+}
+
+export interface PlacePrice {
+  id: number;
+  place_id: number;
+  valid_from: number;
+  price_per_kwh: number;
+}
+
+/** Dernier prix commencé au plus tard à `at` ; `prices` triés par date de début décroissante. */
+export function priceAt(prices: PlacePrice[], at: number): number | null {
+  return prices.find((p) => p.valid_from <= at)?.price_per_kwh ?? null;
 }
 
 const R = 6_371_000;

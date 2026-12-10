@@ -11,7 +11,7 @@ import { vi } from "vitest";
 
 export async function resetDb(): Promise<void> {
   await env.DB.batch(
-    ["tokens", "poller_state", "places", "sessions"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+    ["tokens", "poller_state", "place_prices", "places", "sessions"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
   );
 }
 

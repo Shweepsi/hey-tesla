@@ -6,7 +6,7 @@
     "embed": "node scripts/embed.mjs",
     "pretest": "node scripts/embed.mjs",
     "test": "vitest run",
-    "predeploy": "node scripts/embed.mjs",
+    "predeploy": "node scripts/embed.mjs && wrangler d1 migrations apply hey-tesla --remote",
     "deploy": "wrangler deploy",
     "typecheck": "node scripts/embed.mjs && tsc --noEmit"
   },

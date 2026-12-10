@@ -23,9 +23,10 @@
       <h2 class="title" id="dlg-title">Nommer ce lieu</h2>
       <p class="text" id="dlg-text" hidden></p>
       <div id="dlg-fields">
-        <label>Nom <input name="name" required maxlength="60" autocomplete="off"></label>
-        <label>Prix du kWh (€) <input name="price" inputmode="decimal" placeholder="ex. 0,2516"></label>
-        <p class="hint">Laisser vide si tu ne connais pas encore le prix.</p>
+        <label data-field="name">Nom <input name="name" maxlength="60" autocomplete="off"></label>
+        <label data-field="price">Prix du kWh (€) <input name="price" inputmode="decimal" placeholder="ex. 0,2516"></label>
+        <label data-field="from">À partir du <input name="from" type="date"></label>
+        <p class="hint" id="dlg-hint"></p>
       </div>
       <p class="status-line error" id="dlg-err" role="alert"></p>
       <menu>
