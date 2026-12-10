@@ -33,14 +33,16 @@ export type SessionAction =
 
 export const SAME_PLACE_M = 200;
 const BATTERY_TOLERANCE = 1;
+/** Une fois la charge terminée, la voiture peut relire son compteur un peu plus bas (44,06 → 44,0). */
+const COUNTER_TOLERANCE_KWH = 0.5;
 
 /**
  * charge_energy_added cumule toute la recharge (pauses et coupures comprises) et reste lisible après
  * la fin ; la voiture ne le remet à zéro qu'au début d'une nouvelle recharge. Une autre recharge est
- * reconnue à un compteur plus petit, une batterie plus basse que la fin connue, ou une position différente.
+ * reconnue à un compteur nettement plus petit, une batterie plus basse que la fin connue, ou une position différente.
  */
 function isOtherSession(last: LastSession, obs: Observation): boolean {
-  if (obs.energyAddedKwh < last.energyAddedKwh) return true;
+  if (obs.energyAddedKwh < last.energyAddedKwh - COUNTER_TOLERANCE_KWH) return true;
   if (last.batteryEnd !== null && obs.batteryLevel < last.batteryEnd - BATTERY_TOLERANCE) return true;
   if (last.lat !== null && last.lon !== null && obs.lat !== null && obs.lon !== null) {
     if (distanceM(last.lat, last.lon, obs.lat, obs.lon) > SAME_PLACE_M) return true;

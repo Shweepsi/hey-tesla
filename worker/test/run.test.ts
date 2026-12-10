@@ -115,6 +115,20 @@ describe("runCollector", () => {
     });
   });
 
+  it("charge terminée, compteur relu un peu plus bas : aucune session fantôme", async () => {
+    const steps: [string, number, number][] = [
+      ["Charging", 43.8, 99], ["Charging", 44.06, 100], ["Complete", 44.0, 100], ["Complete", 43.98, 100], ["Complete", 44.0, 100],
+    ];
+    for (const [i, [cs, kwh, battery]] of steps.entries()) {
+      vi.restoreAllMocks();
+      car({ state: "online", data: { charging_state: cs, kwh, battery } });
+      await runCollector(env, t0 + i * TICK);
+    }
+    const s = await sessions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ energy_added_kwh: 44.06, battery_end: 100, ended_at: t0 + TICK, end_observed: 1 });
+  });
+
   it("réponse sans état de charge : session inchangée, erreur notée", async () => {
     await env.DB.prepare(
       "INSERT INTO sessions (id, vehicle_id, started_at, last_seen_at, battery_end, energy_added_kwh, charger_type) VALUES (5, '111', ?, ?, 65, 22.9, 'ac')",

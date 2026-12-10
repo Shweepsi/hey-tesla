@@ -37,17 +37,17 @@ function applyAction(env: Env, vehicleId: string, a: SessionAction): D1PreparedS
     // last_seen_at = dernière observation EN CHARGE : c'est la fin retenue quand la session se ferme.
     case "update":
       return env.DB.prepare(
-        "UPDATE sessions SET energy_added_kwh = ?, battery_end = ?, last_seen_at = CASE WHEN ? THEN ? ELSE last_seen_at END WHERE id = ?",
+        "UPDATE sessions SET energy_added_kwh = MAX(energy_added_kwh, ?), battery_end = ?, last_seen_at = CASE WHEN ? THEN ? ELSE last_seen_at END WHERE id = ?",
       ).bind(a.obs.energyAddedKwh, a.obs.batteryLevel, a.obs.charging ? 1 : 0, a.obs.at, a.id);
     // Reprise de la même recharge : début et batterie de départ conservés.
     case "reopen":
       return env.DB.prepare(
-        "UPDATE sessions SET ended_at = NULL, end_observed = 1, energy_added_kwh = ?, battery_end = ?, last_seen_at = ? WHERE id = ?",
+        "UPDATE sessions SET ended_at = NULL, end_observed = 1, energy_added_kwh = MAX(energy_added_kwh, ?), battery_end = ?, last_seen_at = ? WHERE id = ?",
       ).bind(a.obs.energyAddedKwh, a.obs.batteryLevel, a.obs.at, a.id);
     case "close":
       return a.obs
         ? env.DB.prepare(
-            "UPDATE sessions SET energy_added_kwh = ?, battery_end = ?, ended_at = COALESCE(?, last_seen_at), end_observed = ? WHERE id = ?",
+            "UPDATE sessions SET energy_added_kwh = MAX(energy_added_kwh, ?), battery_end = ?, ended_at = COALESCE(?, last_seen_at), end_observed = ? WHERE id = ?",
           ).bind(a.obs.energyAddedKwh, a.obs.batteryLevel, a.at, a.endObserved ? 1 : 0, a.id)
         : env.DB.prepare("UPDATE sessions SET ended_at = COALESCE(?, last_seen_at), end_observed = ? WHERE id = ?")
             .bind(a.at, a.endObserved ? 1 : 0, a.id);
