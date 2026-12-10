@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { getAccessToken } from "../tesla/oauth";
 import { listVehicles, readVehicle } from "../tesla/api";
-import { decide, type OpenSession, type SessionAction } from "./sessions";
+import { decide, type LastSession, type SessionAction } from "./sessions";
 import { mayCallList, monthKey, rollMonth, shouldReadData, type PollerState } from "./scheduler";
 
 interface StateRow { month: string; api_calls: number; last_data_read_at: number | null; last_vehicle_state: string | null }
@@ -39,6 +39,11 @@ function applyAction(env: Env, vehicleId: string, a: SessionAction): D1PreparedS
       return env.DB.prepare(
         "UPDATE sessions SET energy_added_kwh = ?, battery_end = ?, last_seen_at = CASE WHEN ? THEN ? ELSE last_seen_at END WHERE id = ?",
       ).bind(a.obs.energyAddedKwh, a.obs.batteryLevel, a.obs.charging ? 1 : 0, a.obs.at, a.id);
+    // Reprise de la même recharge : début et batterie de départ conservés.
+    case "reopen":
+      return env.DB.prepare(
+        "UPDATE sessions SET ended_at = NULL, end_observed = 1, energy_added_kwh = ?, battery_end = ?, last_seen_at = ? WHERE id = ?",
+      ).bind(a.obs.energyAddedKwh, a.obs.batteryLevel, a.obs.at, a.id);
     case "close":
       return a.obs
         ? env.DB.prepare(
@@ -60,25 +65,26 @@ export async function runCollector(env: Env, now: number): Promise<void> {
 
     state.apiCalls++;
     const list = await listVehicles(token);
-    if (!list.ok) { error = `HTTP ${list.status}`; return; }
+    if (!list.ok) { error = list.error; return; }
     const vehicle = list.vehicles[0];
     if (!vehicle) { error = "Aucun véhicule"; return; }
     vehicleState = vehicle.state;
 
-    const open = await env.DB.prepare(
-      "SELECT id, energy_added_kwh, battery_end, lat, lon FROM sessions WHERE vehicle_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
-    ).bind(vehicle.id).first<{ id: number; energy_added_kwh: number; battery_end: number | null; lat: number | null; lon: number | null }>();
-    if (!shouldReadData(state, vehicle.state, open !== null, now)) return;
+    const last = await env.DB.prepare(
+      "SELECT id, ended_at, energy_added_kwh, battery_end, lat, lon FROM sessions WHERE vehicle_id = ? ORDER BY id DESC LIMIT 1",
+    ).bind(vehicle.id).first<{ id: number; ended_at: number | null; energy_added_kwh: number; battery_end: number | null; lat: number | null; lon: number | null }>();
+    const isOpen = last !== null && last.ended_at === null;
+    if (!shouldReadData(state, vehicle.state, isOpen, now)) return;
 
     state.apiCalls++;
     state.lastDataReadAt = now;
     const read = await readVehicle(token, vehicle.id, now);
-    if (!read.ok) { error = `HTTP ${read.status}`; return; }
+    if (!read.ok) { error = read.error; return; }
 
-    const openSession: OpenSession | null = open
-      ? { id: open.id, energyAddedKwh: open.energy_added_kwh, batteryEnd: open.battery_end, lat: open.lat, lon: open.lon }
+    const lastSession: LastSession | null = last
+      ? { id: last.id, open: isOpen, energyAddedKwh: last.energy_added_kwh, batteryEnd: last.battery_end, lat: last.lat, lon: last.lon }
       : null;
-    const actions = decide(openSession, read.obs);
+    const actions = decide(lastSession, read.obs);
     if (actions.length) await env.DB.batch(actions.map((a) => applyAction(env, vehicle.id, a)));
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);

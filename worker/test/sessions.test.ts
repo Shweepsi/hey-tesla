@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { decide, type Observation, type OpenSession } from "../src/collector/sessions";
+import { decide, type Observation, type LastSession } from "../src/collector/sessions";
 
 const obs = (o: Partial<Observation>): Observation => ({
-  at: 1000, charging: false, plugged: false, energyAddedKwh: 0, batteryLevel: 50, lat: 48.85, lon: 2.35, fastCharger: false, ...o,
+  at: 1000, charging: false, plugged: false, complete: false, energyAddedKwh: 0, batteryLevel: 50, lat: 48.85, lon: 2.35, fastCharger: false, ...o,
 });
-const open = (o: Partial<OpenSession> = {}): OpenSession => ({ id: 3, energyAddedKwh: 3.2, batteryEnd: 55, lat: 48.85, lon: 2.35, ...o });
+const open = (o: Partial<LastSession> = {}): LastSession => ({ id: 3, open: true, energyAddedKwh: 3.2, batteryEnd: 55, lat: 48.85, lon: 2.35, ...o });
 
 describe("decide", () => {
   it("ouvre une session quand la charge commence", () => {
@@ -74,5 +74,29 @@ describe("decide", () => {
   it("légère dérive GPS (< 200 m) : même session", () => {
     const o = obs({ charging: true, plugged: true, energyAddedKwh: 5, batteryLevel: 58, lat: 48.8505, lon: 2.3505 });
     expect(decide(open(), o)).toEqual([{ kind: "update", id: 3, obs: o }]);
+  });
+
+  it("charge terminée, câble encore branché : ferme, fin = dernière observation en charge", () => {
+    const o = obs({ at: 5000, plugged: true, complete: true, energyAddedKwh: 44.1, batteryLevel: 100 });
+    expect(decide(open({ energyAddedKwh: 43.8, batteryEnd: 99 }), o)).toEqual([
+      { kind: "close", id: 3, obs: o, endObserved: true, at: null },
+    ]);
+  });
+
+  it("recharge qui reprend avec le même compteur (mise à jour de la voiture) : rouvre la session", () => {
+    const o = obs({ at: 9000, charging: true, plugged: true, energyAddedKwh: 23.4, batteryLevel: 66 });
+    expect(decide(open({ id: 7, open: false, energyAddedKwh: 22.9, batteryEnd: 65 }), o)).toEqual([
+      { kind: "reopen", id: 7, obs: o },
+    ]);
+  });
+
+  it("session fermée, nouvelle charge avec compteur remis à zéro : nouvelle session", () => {
+    const o = obs({ at: 9000, charging: true, plugged: true, energyAddedKwh: 1.2, batteryLevel: 66 });
+    expect(decide(open({ id: 7, open: false, energyAddedKwh: 22.9, batteryEnd: 65 }), o)).toEqual([{ kind: "open", obs: o }]);
+  });
+
+  it("session fermée, voiture branchée sans charger : rien", () => {
+    const o = obs({ plugged: true, complete: true, energyAddedKwh: 22.9, batteryLevel: 65 });
+    expect(decide(open({ id: 7, open: false, energyAddedKwh: 22.9, batteryEnd: 65 }), o)).toEqual([]);
   });
 });
