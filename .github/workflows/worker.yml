@@ -1,0 +1,81 @@
+# Worker Cloudflare `hey-tesla` et base D1 : types et tests sur chaque PR, puis,
+# sur la branche principale, migrations de la base et déploiement.
+# Aucun test n'appelle Cloudflare ni Tesla : tout est simulé en local.
+name: Worker
+
+on:
+  pull_request:
+    paths:
+      - worker/**
+      - .github/workflows/worker.yml
+      - .github/scripts/check-secrets.sh
+  push:
+    branches: [ccr-1b7cfc10-jtbp6r]
+    paths:
+      - worker/**
+      - .github/workflows/worker.yml
+      - .github/scripts/check-secrets.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Jamais deux déploiements à la fois ; une PR, elle, peut être relancée.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: worker
+
+jobs:
+  test:
+    name: Types et tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    name: Migrations D1 et déploiement
+    needs: test
+    if: github.ref == 'refs/heads/ccr-1b7cfc10-jtbp6r' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Vérifier les secrets Cloudflare
+        id: secrets
+        working-directory: .
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash .github/scripts/check-secrets.sh CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+      - uses: actions/setup-node@v6
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+        if: steps.secrets.outputs.ready == 'true'
+      # predeploy : fichiers statiques intégrés, puis migrations D1 (sans question hors terminal).
+      - name: Migrations et déploiement
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy

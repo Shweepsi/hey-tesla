@@ -69,8 +69,10 @@ Dans l'app, touche le bouton rond des réglages en haut à droite (Connexion Tes
 
 - **Historique Tessie** : avant de résilier, tu peux exporter tes recharges depuis Tessie.
   L'import n'est pas encore géré par l'app.
-- **Déployer le Worker** : depuis `worker/`, `npm run deploy` (fonctionne aussi sous Windows).
-  La commande met d'abord la base à jour (migrations) : réponds `y` si Wrangler le demande.
+- **Déployer le Worker** : automatique à chaque fusion sur la branche principale (workflow
+  *Worker* : tests, migrations D1, déploiement). Il faut une fois, dans hey-kit (*Mes apps* →
+  Hey Tesla → Envoyer), le jeton Cloudflare `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID`.
+  À la main si besoin : depuis `worker/`, `npm run deploy` (répondre `y` aux migrations).
 - **Reconstruire l'APK par GitHub Actions** : le plus simple est hey-kit (*Mes apps* → HeyTesla),
   qui crée et envoie les secrets. À la main, ajoute dans le dépôt (*Settings → Secrets and
   variables → Actions*) les secrets `APP_KEY`, `ANDROID_KEYSTORE_B64`, `KEYSTORE_PASSWORD`,
