@@ -129,6 +129,24 @@ describe("runCollector", () => {
     expect(s[0]).toMatchObject({ energy_added_kwh: 44.06, battery_end: 100, ended_at: t0 + TICK, end_observed: 1 });
   });
 
+  it("préchauffage après la fin puis complément de charge : une seule session, kWh non doublés", async () => {
+    const steps: [string, number, number][] = [
+      ["Charging", 1.1, 43], ["Charging", 33.8, 99], ["Complete", 33.8, 99],
+      ["Charging", 33.0, 98], ["Charging", 32.2, 97], ["Charging", 34.2, 100], ["Complete", 34.26, 100],
+    ];
+    for (const [i, [cs, kwh, battery]] of steps.entries()) {
+      vi.restoreAllMocks();
+      car({ state: "online", data: { charging_state: cs, kwh, battery } });
+      // Lectures au repos espacées d'au moins 30 min.
+      await runCollector(env, t0 + i * 2 * TICK);
+    }
+    const s = await sessions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({
+      started_at: t0, battery_start: 43, battery_end: 100, energy_added_kwh: 34.26, ended_at: t0 + 10 * TICK, end_observed: 1,
+    });
+  });
+
   it("réponse sans état de charge : session inchangée, erreur notée", async () => {
     await env.DB.prepare(
       "INSERT INTO sessions (id, vehicle_id, started_at, last_seen_at, battery_end, energy_added_kwh, charger_type) VALUES (5, '111', ?, ?, 65, 22.9, 'ac')",

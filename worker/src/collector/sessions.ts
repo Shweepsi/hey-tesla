@@ -32,18 +32,24 @@ export type SessionAction =
   | { kind: "close"; id: number; obs: Observation | null; endObserved: boolean; at: number | null };
 
 export const SAME_PLACE_M = 200;
-const BATTERY_TOLERANCE = 1;
+/** Câble branché, le préchauffage peut vider un peu la batterie avant que la charge reprenne. */
+const BATTERY_TOLERANCE = 5;
 /** Une fois la charge terminée, la voiture peut relire son compteur un peu plus bas (44,06 → 44,0). */
 const COUNTER_TOLERANCE_KWH = 0.5;
+/** Le compteur redescend avec la batterie : au plus ~0,8 kWh par % perdu (grande batterie). */
+const COUNTER_DROP_PER_PERCENT_KWH = 0.8;
 
 /**
  * charge_energy_added cumule toute la recharge (pauses et coupures comprises) et reste lisible après
  * la fin ; la voiture ne le remet à zéro qu'au début d'une nouvelle recharge. Une autre recharge est
- * reconnue à un compteur nettement plus petit, une batterie plus basse que la fin connue, ou une position différente.
+ * reconnue à une batterie nettement plus basse que la fin connue, à un compteur plus petit que ne
+ * l'explique la batterie perdue, ou à une position différente.
  */
 function isOtherSession(last: LastSession, obs: Observation): boolean {
-  if (obs.energyAddedKwh < last.energyAddedKwh - COUNTER_TOLERANCE_KWH) return true;
-  if (last.batteryEnd !== null && obs.batteryLevel < last.batteryEnd - BATTERY_TOLERANCE) return true;
+  const lostPercent = last.batteryEnd === null ? 0 : Math.max(0, last.batteryEnd - obs.batteryLevel);
+  if (lostPercent > BATTERY_TOLERANCE) return true;
+  const counterDrop = last.energyAddedKwh - obs.energyAddedKwh;
+  if (counterDrop > COUNTER_TOLERANCE_KWH + lostPercent * COUNTER_DROP_PER_PERCENT_KWH) return true;
   if (last.lat !== null && last.lon !== null && obs.lat !== null && obs.lon !== null) {
     if (distanceM(last.lat, last.lon, obs.lat, obs.lon) > SAME_PLACE_M) return true;
   }

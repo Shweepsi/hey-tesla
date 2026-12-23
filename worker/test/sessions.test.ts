@@ -106,4 +106,23 @@ describe("decide", () => {
       { kind: "close", id: 3, obs: o, endObserved: true, at: null },
     ]);
   });
+
+  it("préchauffage câble branché (batterie et compteur redescendent) : rouvre la même recharge", () => {
+    const o = obs({ at: 9000, charging: true, plugged: true, energyAddedKwh: 33.0, batteryLevel: 98 });
+    expect(decide(open({ id: 6, open: false, energyAddedKwh: 33.8, batteryEnd: 99 }), o)).toEqual([
+      { kind: "reopen", id: 6, obs: o },
+    ]);
+  });
+
+  it("préchauffage long (plusieurs % perdus) : rouvre la même recharge", () => {
+    const o = obs({ at: 9000, charging: true, plugged: true, energyAddedKwh: 31.4, batteryLevel: 96 });
+    expect(decide(open({ id: 6, open: false, energyAddedKwh: 34.2, batteryEnd: 100 }), o)).toEqual([
+      { kind: "reopen", id: 6, obs: o },
+    ]);
+  });
+
+  it("petit trajet puis nouvelle recharge (compteur remis à zéro) : nouvelle session", () => {
+    const o = obs({ at: 9000, charging: true, plugged: true, energyAddedKwh: 1.2, batteryLevel: 97 });
+    expect(decide(open({ id: 6, open: false, energyAddedKwh: 33.8, batteryEnd: 99 }), o)).toEqual([{ kind: "open", obs: o }]);
+  });
 });
